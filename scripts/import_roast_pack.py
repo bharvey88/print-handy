@@ -33,6 +33,14 @@ def import_pack(sources: list[Path], output: Path, minimum: int = 1000) -> dict:
                        for key in ("text", "source", "license")):
                 rejected["missing text or provenance"] += 1
                 continue
+            if "expires_on" in entry:
+                try:
+                    if roast.parse_expiry(entry["expires_on"]) <= roast.utc_today():
+                        rejected["expired"] += 1
+                        continue
+                except ValueError:
+                    rejected["invalid expiry"] += 1
+                    continue
             text = entry["text"].strip()
             # Imported jokes are literal; template slots belong to house roasts.
             if "{" in text or "}" in text:
@@ -59,6 +67,9 @@ def import_pack(sources: list[Path], output: Path, minimum: int = 1000) -> dict:
     accepted_rows = [rows[index] for index in accepted_indices]
     report = {"accepted": len(accepted_rows), "preflight_rejected": dict(rejected),
               "validation_problems": problems,
+              "tones": dict(Counter(str(row.get("tone", "unlabelled")) for row in accepted_rows)),
+              "sharp_count": sum(row.get("tone") in ("sarcastic", "harsh") for row in accepted_rows),
+              "sources": dict(Counter(row["source"] for row in accepted_rows)),
               "categories": dict(Counter(str(row.get("category", "uncategorized"))
                                          for row in accepted_rows))}
     if len(accepted_rows) < minimum:

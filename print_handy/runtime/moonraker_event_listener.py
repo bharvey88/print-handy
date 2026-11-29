@@ -552,7 +552,8 @@ def generate_roast(title, summary="", facts=None, key=None, status="completed", 
         known = {k: v for k, v in dict(facts or {}).items() if k in _ROAST_FACTS}
         ctx = roast_engine.build_context(title, **known)
         line = roast_engine.roast(ctx, status=status, key=key, state_path=ROAST_STATE,
-                                  custom_path=roast_custom_bank() or None)
+                                  custom_path=roast_custom_bank() or None,
+                                  intensity=(_config.cfg().get("vision") or {}).get("roast_intensity", "sharp"))
     except Exception as exc:
         log(f"roast skipped: {exc!r}")
         return ""

@@ -89,6 +89,7 @@ OPTIONAL_KEYS = {("printer", "nozzle_type"): str, ("printer", "tool_count"): int
                  ("vision", "roast_enabled"): bool,
                  ("vision", "ai_enabled"): bool,
                  ("vision", "roast_custom_bank"): str,
+                 ("vision", "roast_intensity"): str,
                  ("vision", "local_detector_enabled"): bool,
                  ("vision", "local_model_path"): str,
                  ("vision", "watch_source"): str,
@@ -1679,6 +1680,9 @@ def _validate_vision(data):
         raise SettingsError(f"[vision] roast_custom_bank must be a path string or empty, "
                             f"got {custom_bank!r}")
     vision["roast_custom_bank"] = custom_bank.strip()
+    intensity = vision.setdefault("roast_intensity", "sharp")
+    if not isinstance(intensity, str) or intensity not in ("mild", "sharp", "harsh"):
+        raise SettingsError("[vision] roast_intensity must be mild, sharp, or harsh")
     # Local failure detector (#455): on by default, so the camera watchdog
     # judges frames with the built-in ONNX detector (runtime.local_vision)
     # out of the box. Vision endpoint routes keep precedence only while
