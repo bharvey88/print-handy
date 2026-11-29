@@ -198,6 +198,7 @@ GROUP_OF = {
     # the chat platform fields so it can be found (#1718).
     "vision.roast_enabled": "platform",
     "vision.roast_custom_bank": "platform",
+    "vision.roast_intensity": "platform",
     "vision.local_empty_enabled": "camera",
     "vision.auto_light_off_minutes": "camera",
     "vision.light_object": "camera",
@@ -869,6 +870,10 @@ CATALOG = (
            "LLM or endpoint. Off turns roasts off everywhere — chat posts, "
            "the printer screen tip and the Home Assistant roast sensor — "
            "without disabling camera checks.",
+           validator="settings vision check"),
+    _field("vision", "roast_intensity", "Roast intensity", "text",
+           "Tone preference for labelled jokes: mild, sharp (default), or harsh. "
+           "Not a safety filter for older unlabelled jokes.",
            validator="settings vision check"),
     _field("vision", "roast_custom_bank", "Roast custom bank", "text",
            "Path to a JSON file of your own roast lines, drawn alongside the "

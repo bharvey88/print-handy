@@ -69,6 +69,7 @@ import random
 import re
 import tempfile
 import time
+from datetime import date, datetime, timezone
 from importlib import resources
 from pathlib import Path
 from typing import Any, Mapping
@@ -295,12 +296,27 @@ def _near_duplicate(text: str, others: list[str]) -> bool:
 
 # Bounds on the operator's custom bank: the file is read and validated
 # once per process, and a bank this size is far beyond any house list.
-MAX_CUSTOM_BANK_BYTES = 256 * 1024
-MAX_CUSTOM_ENTRIES = 500
+MAX_CUSTOM_BANK_BYTES = 2 * 1024 * 1024
+MAX_CUSTOM_ENTRIES = 5000
+MAX_TOPIC_KEYWORDS = 12
+ROAST_TONES = frozenset({'dad', 'sarcastic', 'harsh'})
+ROAST_INTENSITIES = frozenset({'mild', 'sharp', 'harsh'})
+
+
+def utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def parse_expiry(value: Any) -> date:
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        raise ValueError('expected YYYY-MM-DD')
+    return date.fromisoformat(value)
+
 
 
 def load_custom_bank(path: str | Path, shipped_ids=(), shipped_texts=(),
-                     blocklist=()) -> tuple[list[tuple[str, str, str]], list[str]]:
+                     blocklist=(), *, topic_keywords=None, tone_labels=None, accepted_indices=None,
+                     expiry_dates=None, two_part_ids=None) -> tuple[list[tuple[str, str, str]], list[str]]:
     """An operator's custom bank file as ([(id, family, text)], [problems]).
 
     The file is a JSON object with an ``entries`` list (a bare list is
@@ -352,7 +368,7 @@ def load_custom_bank(path: str | Path, shipped_ids=(), shipped_texts=(),
     entries: list[tuple[str, str, str]] = []
     seen_ids: set[str] = set()
     seen_texts: dict[str, str] = {}
-    for raw in rows:
+    for index, raw in enumerate(rows):
         try:
             eid, family, text = parse_entry(CUSTOM_BANK, raw)
         except CorpusError as exc:
@@ -396,14 +412,50 @@ def load_custom_bank(path: str | Path, shipped_ids=(), shipped_texts=(),
             problems.append(f"custom roast entry {eid}: does not fill from a "
                             f"fully populated print; entry skipped")
             continue
-        problem = contract_problem(line, blocklist)
+        expiry = None
+        if isinstance(raw, dict) and 'expires_on' in raw:
+            try:
+                expiry = parse_expiry(raw['expires_on'])
+            except ValueError:
+                problems.append(f'custom roast entry {eid}: invalid expires_on; entry skipped')
+                continue
+        format_name = raw.get('format', 'single') if isinstance(raw, dict) else 'single'
+        if format_name not in ('single', 'setup_punchline'):
+            problems.append(f'custom roast entry {eid}: invalid format; entry skipped')
+            continue
+        two_part = format_name == 'setup_punchline'
+        problem = two_part_problem(line, blocklist) if two_part else contract_problem(line, blocklist)
         if problem:
             problems.append(f"custom roast entry {eid}: {problem}; entry skipped")
             continue
+        tone = raw.get("tone") if isinstance(raw, dict) else None
+        if isinstance(raw, dict) and "tone" in raw and (
+                not isinstance(tone, str) or tone not in ROAST_TONES):
+            problems.append(f"custom roast entry {eid}: invalid tone; entry skipped")
+            continue
+        if isinstance(raw, dict) and "keywords" in raw:
+            tags = raw["keywords"]
+            if (not isinstance(tags, list) or not 1 <= len(tags) <= MAX_TOPIC_KEYWORDS
+                    or any(not isinstance(tag, str) or not 1 <= len(tag) <= 64
+                           or not _topic_key(tag)
+                           or _topic_key(tag) in _COMMON_NON_KEYWORDS
+                           for tag in tags)):
+                problems.append(f"custom roast entry {eid}: invalid keywords; entry skipped")
+                continue
+            if topic_keywords is not None:
+                topic_keywords[eid] = tuple(sorted({_topic_key(tag) for tag in tags}))
+        if tone_labels is not None and tone is not None:
+            tone_labels[eid] = tone
+        if expiry_dates is not None and expiry is not None:
+            expiry_dates[eid] = expiry.isoformat()
+        if two_part_ids is not None and two_part:
+            two_part_ids.add(eid)
         seen_ids.add(eid)
         seen_texts[norm] = eid
         near.add(text)  # later entries are checked against accepted ones too
         entries.append((eid, family, text))
+        if accepted_indices is not None:
+            accepted_indices.append(index)
     return entries, problems
 
 
@@ -455,22 +507,28 @@ def load_corpus(custom_path: str | None = None) -> dict[str, Any]:
     history_callbacks = keyed("history_callbacks", "history")
     material_roasts = keyed("material_roasts", "material")
     milestone = keyed("milestone", "milestone")
+    failure_reactions = keyed("failure_title_reactions", "failure-title")
 
     # The operator's custom bank (#1002 Phase 4): validated through the
     # same gates as the shipped banks (see load_custom_bank) and merged
     # additively. Its problems are named in the log and in the returned
     # corpus; they never stop the shipped corpus from loading.
     custom_problems: list[str] = []
+    custom_keywords: dict[str, tuple[str, ...]] = {}
+    custom_tones: dict[str, str] = {}
+    custom_expiry: dict[str, str] = {}
+    two_part_ids: set[str] = set()
     banks[CUSTOM_BANK] = []
     if custom_path:
         shipped_texts = [text for rows in banks.values() for _i, text in rows]
         shipped_texts += [text for rows in reactions.values() for _i, text in rows]
         for keyed_rows in (color_roasts, reprint_failed, history_callbacks,
-                           material_roasts, milestone):
+                           material_roasts, milestone, failure_reactions):
             shipped_texts += [text for rows in keyed_rows.values() for _i, text in rows]
         custom_entries, custom_problems = load_custom_bank(
             custom_path, shipped_ids=set(families), shipped_texts=shipped_texts,
-            blocklist=blocklist)
+            blocklist=blocklist, topic_keywords=custom_keywords, tone_labels=custom_tones,
+            expiry_dates=custom_expiry, two_part_ids=two_part_ids)
         for eid, family, text in custom_entries:
             families[eid] = family
             banks[CUSTOM_BANK].append((eid, text))
@@ -503,13 +561,17 @@ def load_corpus(custom_path: str | None = None) -> dict[str, Any]:
 
     digest = hashlib.sha1(json.dumps([banks, reactions, fragments, color_roasts,
                                       reprint_failed, history_callbacks, material_roasts,
-                                      milestone, dictionary, families],
+                                      milestone, failure_reactions, dictionary, families, custom_keywords, custom_tones,
+                                      custom_expiry, sorted(two_part_ids)],
                                      sort_keys=True).encode("utf-8")).hexdigest()[:12]
     return {
         "banks": banks, "title_reactions": reactions, "fragments": fragments,
+        "custom_keywords": custom_keywords, "custom_tones": custom_tones,
+        "custom_expiry": custom_expiry, "two_part_ids": frozenset(two_part_ids),
         "blocklist": blocklist, "color_roasts": color_roasts,
         "reprint_failed": reprint_failed, "history_callbacks": history_callbacks,
         "material_roasts": material_roasts, "milestone": milestone,
+        "failure_title_reactions": failure_reactions,
         "dictionary": dictionary, "dictionary_lookup": dict_lookup,
         "families": families, "version": digest,
         "custom_problems": custom_problems,
@@ -525,7 +587,8 @@ def corpus_size(custom_path: str | None = None) -> int:
             + sum(len(v) for v in corpus.get("reprint_failed", {}).values())
             + sum(len(v) for v in corpus.get("history_callbacks", {}).values())
             + sum(len(v) for v in corpus.get("material_roasts", {}).values())
-            + sum(len(v) for v in corpus.get("milestone", {}).values()))
+            + sum(len(v) for v in corpus.get("milestone", {}).values())
+            + sum(len(v) for v in corpus.get("failure_title_reactions", {}).values()))
 
 
 def dictionary_size() -> int:
@@ -545,6 +608,21 @@ _MENTION_RE = re.compile(r"(?i)@(?:everyone|here)\b|<[@#!&][^>]*>|@\w+")
 _EXT_RE = re.compile(r"(?i)(?:\.(?:gcode|bgcode|3mf|stl|step|stp|obj))+$")
 _TITLE_SEPARATOR_RE = re.compile(r"\s+[-–|:]\s+|\s*[(\[]|:\s")
 _DANGLING_TITLE_WORDS = frozenset({'or', 'and', 'with', 'the', 'a', 'an', 'of', 'for', 'to', 'in', 'on', 'by'})
+
+
+def _topic_key(value: str) -> str:
+    """Normalize filename words, not arbitrary substrings."""
+    value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
+    return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+
+
+def _topic_title(title: Any) -> str:
+    """Bounded matching-only filename, never interpolated into a roast."""
+    raw = str(title or "")[:512]
+    raw = _MENTION_RE.sub(" ", _URL_RE.sub(" ", raw))
+    raw = re.split(r"[/\\]", raw)[-1]
+    raw = _EXT_RE.sub("", raw.strip())
+    return _topic_key(raw)
 
 
 def scrub_title(title: Any) -> str:
@@ -669,7 +747,7 @@ def build_context(title: Any, *, duration_s: Any = None, material: Any = None, c
     A fact that is unknown, zero or unusable is simply absent, so no
     template that needs it is eligible — nothing is invented.
     """
-    ctx: dict[str, Any] = {"_facts": {}}
+    ctx: dict[str, Any] = {"_facts": {}, "_topic_title": _topic_title(title)}
     facts = ctx["_facts"]
     clean = scrub_title(title)
     if clean:
@@ -787,6 +865,13 @@ def _title_keywords(ctx: Mapping[str, Any], corpus: Mapping[str, Any]) -> list[s
             pattern = rf"(?<![a-z0-9]){re.escape(key)}(?:s|es)?(?![a-z0-9])"
             if re.search(pattern, folded) or (corrected and re.search(pattern, corrected)):
                 hits.append(target)
+    # Exact title matches can also occur beyond the display truncation.
+    # Do not apply fuzzy correction to the longer matching-only text.
+    full = str(ctx.get("_topic_title") or "")
+    for keyword in corpus["title_reactions"]:
+        key = _topic_key(keyword)
+        if key and re.search(rf"(?<![a-z0-9]){re.escape(key)}(?:s|es)?(?![a-z0-9])", full):
+            hits.append(keyword)
     return sorted(set(hits), key=lambda k: (-len(k), k))
 
 
@@ -808,6 +893,16 @@ def candidate_pools(ctx: Mapping[str, Any], status: str = "completed",
         if fail_streak >= 2 and corpus.get("history_callbacks", {}).get("fail_streak"):
             out.append(("history:fail_streak", corpus["history_callbacks"]["fail_streak"]))
         bank = STATUS_BANKS[status]
+        if status == "failed":
+            # Only failure-authored jokes, never completed-title punchlines.
+            failed_titles = corpus.get("failure_title_reactions", {})
+            title_key = str(ctx.get("_topic_title") or _topic_key(str(ctx.get("title") or "")))
+            hits = set(_title_keywords(ctx, corpus))
+            for tag in failed_titles:
+                if re.search(rf"(?<![a-z0-9]){re.escape(tag)}(?:s|es)?(?![a-z0-9])", title_key):
+                    hits.add(tag)
+            for tag in sorted(hits & failed_titles.keys(), key=lambda k: (-len(k.split()), -len(k), k)):
+                out.append((f"failure-title:{tag}", failed_titles[tag]))
         out.append((bank, corpus["banks"][bank]))
         return out
 
@@ -853,9 +948,29 @@ def candidate_pools(ctx: Mapping[str, Any], status: str = "completed",
     for k in _title_keywords(ctx, corpus):
         pools.append((f"title:{k}", corpus["title_reactions"][k]))
 
+    # Explicit pack tags match even suffixes omitted from the display title.
+    custom_keywords = corpus.get("custom_keywords", {})
+    title_key = str(ctx.get("_topic_title") or _topic_key(str(ctx.get("title") or "")))
+    # Evaluate expiry on every draw, including with a cached corpus.
+    today = utc_today().isoformat()
+    expiry = corpus.get("custom_expiry", {})
+    active_custom = [(eid, text) for eid, text in corpus["banks"].get(CUSTOM_BANK, [])
+                     if eid not in expiry or today < expiry[eid]]
+    matching = []
+    for eid, text in active_custom:
+        scores = [len(tag.split()) for tag in custom_keywords.get(eid, ())
+                  if re.search(rf"(?<![a-z0-9]){re.escape(tag)}(?:s|es)?(?![a-z0-9])", title_key)]
+        if scores:
+            matching.append((max(scores), eid, text))
+    if matching:
+        best = max(score for score, _, _ in matching)
+        pools.append(("title:external", [(eid, text) for score, eid, text in matching
+                                         if score == best]))
+
     generic_pool = (corpus["banks"]["generic"]
                     + corpus["banks"].get("dark_humor", [])
-                    + corpus["banks"].get(CUSTOM_BANK, [])
+                    + [(eid, text) for eid, text in active_custom
+                       if eid not in custom_keywords]
                     + corpus["banks"]["one_liners"])
     pools.append(("generic", generic_pool))
     return pools
@@ -938,6 +1053,7 @@ def _normalized(state: Mapping[str, Any], corpus: Mapping[str, Any]) -> dict[str
     aliases = {}
     groups = list(corpus.get("banks", {}).items())
     for section, prefix in (("title_reactions", "title"),
+                            ("failure_title_reactions", "failure-title"),
                             ("color_roasts", "color"),
                             ("reprint_failed", "reprint_failed"),
                             ("history_callbacks", "history"),
@@ -974,13 +1090,15 @@ def _normalized(state: Mapping[str, Any], corpus: Mapping[str, Any]) -> dict[str
 def _draw(pool_name: str, entries: list[tuple[str, str]], ctx: Mapping[str, Any],
           state: dict[str, Any], rng: random.Random, blocklist: list[str],
           families: Mapping[str, str] | None = None,
-          ignore_history: bool = False) -> tuple[str, str] | None:
+          ignore_history: bool = False, two_part_ids=()) -> tuple[str, str] | None:
     recent = set(state["history"])
     eligible: dict[str, str] = {}
     for eid, text in entries:
         line = render(text, ctx)
-        if line is not None and contract_problem(line, blocklist) is None:
-            eligible[eid] = line
+        if line is not None:
+            validator = two_part_problem if eid in two_part_ids else contract_problem
+            if validator(line, blocklist) is None:
+                eligible[eid] = line
     if not eligible:
         return None
     if ignore_history:
@@ -1042,6 +1160,17 @@ def framed_problem(line: str, blocklist: list[str] | tuple[str, ...] = ()) -> st
     return None
 
 
+def two_part_problem(line: str, blocklist=()) -> str | None:
+    """An intact setup/payoff pair uses the existing framed message budget."""
+    problem = framed_problem(line, blocklist)
+    if problem:
+        return problem
+    boundaries = list(_SENTENCE_END_RE.finditer(line.strip()))
+    if len(boundaries) != 2 or boundaries[-1].end() != len(line.strip()):
+        return 'expected exactly two complete parts'
+    return None
+
+
 def framing_options(line: str, pool_name: str, ctx: Mapping[str, Any],
                     corpus: Mapping[str, Any]) -> list[str]:
     """Every contract-passing framed form of one drawn line.
@@ -1087,7 +1216,7 @@ def framing_options(line: str, pool_name: str, ctx: Mapping[str, Any],
 
 def roast(ctx: Mapping[str, Any], *, status: str = "completed", key: str | None = None,
           state_path: Path | str | None = None, rng: random.Random | None = None,
-          custom_path: str | None = None) -> str:
+          custom_path: str | None = None, intensity: str = 'sharp') -> str:
     """One roast line for this print, or "" (best-effort, never raises).
 
     ``custom_path`` names the operator's custom bank file (#1002
@@ -1097,7 +1226,7 @@ def roast(ctx: Mapping[str, Any], *, status: str = "completed", key: str | None 
     try:
         return _roast(ctx, status=status, key=key,
                       state_path=Path(state_path) if state_path else None, rng=rng,
-                      custom_path=custom_path)
+                      custom_path=custom_path, intensity=intensity)
     except Exception:
         return ""
 
@@ -1133,10 +1262,18 @@ def _balance_fact_pools(pools, state, status):
     # whenever the window's counts come out even.
     facts = sorted(enumerate(facts), key=lambda pair: (
         recent.count(pair[1][0]), last_used.get(pair[1][0], -1), pair[0]))
+    # Preserve the first-draw fact preference, but reserve a turn for
+    # title humor after three selections without a title.
+    titles = [pool for pool in fallback if pool[0].startswith("title:")]
+    if titles and len(recent) >= 3 and not any(name.startswith("title:") for name in recent[-3:]):
+        titles.sort(key=lambda pool: (pool[0] != "title:external",
+                                      recent.count(pool[0]), last_used.get(pool[0], -1)))
+        remainder = [pool for pool in fallback if not pool[0].startswith("title:")]
+        return fixed + titles + [pool for _idx, pool in facts] + remainder
     return fixed + [pool for _idx, pool in facts] + fallback
 
 
-def _roast(ctx, *, status, key, state_path, rng, custom_path=None):
+def _roast(ctx, *, status, key, state_path, rng, custom_path=None, intensity='sharp'):
     corpus = load_corpus(custom_path)
     state = _normalized(_load_state(state_path), corpus)
     if key:
@@ -1147,9 +1284,31 @@ def _roast(ctx, *, status, key, state_path, rng, custom_path=None):
     pools = _balance_fact_pools(candidate_pools(ctx, status, corpus), state, status)
     picked = None
     picked_pool = None
+    tones = corpus.get("custom_tones", {})
+    pairs = corpus.get("two_part_ids", ())
+    if intensity not in ROAST_INTENSITIES:
+        intensity = 'sharp'
+    # Unlabelled legacy lines remain eligible: this is a tone preference.
+    if intensity == 'mild':
+        pools = [(name, [(eid, text) for eid, text in entries
+                         if tones.get(eid) != 'harsh'])
+                 for name, entries in pools]
+        pools = [(name, entries) for name, entries in pools if entries]
+    preferred_tones = {'mild': ('dad',), 'sharp': ('sarcastic', 'harsh'),
+                       'harsh': ('harsh',)}[intensity]
     for name, entries in pools:
-        picked = _draw(name, entries, ctx, state, rng, corpus["blocklist"],
-                       families=corpus["families"])
+        # Prefer bite over a dad joke at equal relevance, but allow every
+        # eligible entry a turn when the sharper lines are in cooldown.
+        # A separate shuffle bag preserves the normal history semantics.
+        sharp = [(eid, text) for eid, text in entries
+                 if tones.get(eid) in preferred_tones]
+        picked = None
+        if sharp:
+            picked = _draw(name + ":sharp", sharp, ctx, state, rng,
+                           corpus["blocklist"], families=corpus["families"], two_part_ids=pairs)
+        if picked is None:
+            picked = _draw(name, entries, ctx, state, rng, corpus["blocklist"],
+                           families=corpus["families"], two_part_ids=pairs)
         if picked:
             picked_pool = name
             break
@@ -1158,12 +1317,12 @@ def _roast(ctx, *, status, key, state_path, rng, custom_path=None):
         # recently used line from the broadest pool rather than nothing.
         name, entries = pools[-1]
         picked = _draw(name, entries, ctx, state, rng, corpus["blocklist"],
-                       families=corpus["families"], ignore_history=True)
+                       families=corpus["families"], ignore_history=True, two_part_ids=pairs)
         picked_pool = name
     if picked is None:
         return ""
     eid, line = picked
-    if picked_pool and rng.random() < FRAMED_CHANCE:
+    if picked_pool and eid not in pairs and rng.random() < FRAMED_CHANCE:
         options = framing_options(line, picked_pool, ctx, corpus)
         if options:
             line = rng.choice(options)

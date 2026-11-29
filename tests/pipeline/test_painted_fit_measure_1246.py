@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import statistics
 import sys
 import tempfile
 import time
@@ -303,20 +304,25 @@ def test_measuring_a_fit_is_faster_than_writing_each_step(tmp_path, monkeypatch)
     monkeypatch.undo()
     assert steps['old'] and steps['new'], steps
 
-    def best(fn, runs=5):
-        times = []
-        for _ in range(runs):
+    # Compare normalized costs within each round, rotating the call order.
+    # Paired ratios are less sensitive to changing runner load than selecting
+    # each side's independent minimum, which can come from different conditions.
+    ratios = []
+    for round_number in range(8):
+        calls = (_old_painted_fit, jobs_slice.painted_fit)
+        if round_number % 2:
+            calls = calls[::-1]
+        durations = {}
+        for call in calls:
+            key = 'old' if call is _old_painted_fit else 'new'
             start = time.perf_counter()
-            fn()
-            times.append(time.perf_counter() - start)
-        return min(times)
-    old = best(lambda: _old_painted_fit(path, view, plates, 3.0))
-    new = best(lambda: jobs_slice.painted_fit(path, view, plates, 3.0))
-    # Per step: about 0.30 on this source (one parse, nothing serialized),
-    # about 0.42 under CI's coverage. The fit's fixed costs (the hull sweep)
-    # count against it; the gate leaves room for a loaded runner.
-    per_step = (new / steps['new']) / (old / steps['old'])
-    assert per_step < 0.6, (new, old, steps)
+            call(path, view, plates, 3.0)
+            durations[key] = time.perf_counter() - start
+        ratios.append((durations['new'] / steps['new']) / (durations['old'] / steps['old']))
+    per_step_ratio = statistics.median(ratios)
+    # Writing a 3MF at every step costs about 1.0 per step, so 0.8 still
+    # rejects that regression while tolerating loaded-runner variation.
+    assert per_step_ratio < 0.8, (per_step_ratio, ratios, steps)
 
 
 @pytest.mark.parametrize('bad', ['8G', '', '1', '80'])

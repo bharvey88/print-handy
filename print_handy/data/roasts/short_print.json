@@ -1,317 +1,317 @@
 {
- "_about": "Completed prints under 30 minutes.",
- "_phase": "seed-v0 (#1002 attachment 1) + supplement additions (#1002 supplement via #1017 batch 2) + Phase 2 expansion (#1002 via #1022) + expansion (#1651)",
- "_license": "Original to Print Handy; AGPL-3.0-only with the project.",
- "entries": [
-  {
-   "id": "short_print-title-finished-in-duration-blink",
-   "family": "short_print-title-finished-in-duration-blink",
-   "text": "{title} finished in {duration} — blink, and the entire epic saga was already over."
-  },
-  {
-   "id": "short_print-after-all-that-setup-title",
-   "family": "short_print-after-all-that-setup-title",
-   "text": "After all that setup, {title} printed faster than the warm-up small talk about printing it."
-  },
-  {
-   "id": "short_print-title-duration-of-printing-three",
-   "family": "short_print-title-duration-of-printing-three",
-   "text": "{title}: {duration} of printing, three days of deciding whether it was worth printing."
-  },
-  {
-   "id": "short_print-the-build-plate-spent-longer",
-   "family": "short_print-the-build-plate-spent-longer",
-   "text": "The build plate spent longer getting ready than {title} spent becoming a finished object."
-  },
-  {
-   "id": "short_print-printer-cleared-its-throat-printed",
-   "family": "short_print-printer-cleared-its-throat-printed",
-   "text": "{printer} cleared its throat, printed {title}, and was basically done before the fan found its rhythm."
-  },
-  {
-   "id": "short_print-title-used-grams-grams-and",
-   "family": "short_print-title-used-grams-grams-and",
-   "text": "{title} used {grams} grams and {duration} — a snack-sized print with main-character confidence."
-  },
-  {
-   "id": "short_print-somewhere-a-duration-timer-is",
-   "family": "short_print-somewhere-a-duration-timer-is",
-   "text": "Somewhere, a {duration} timer is jealous of how quickly {title} wrapped up its whole career."
-  },
-  {
-   "id": "short_print-title-in-color-material-arrived",
-   "family": "short_print-title-in-color-material-arrived",
-   "text": "{title} in {color} {material} arrived so fast, the completion post feels like a drumroll for a sneeze."
-  },
-  {
-   "id": "short_print-that-was-less-a-print",
-   "family": "short_print-that-was-less-a-print",
-   "text": "That was less a print and more {printer} briefly thinking about {title} really, really hard."
-  },
-  {
-   "id": "short_print-title-finished-before-the-coffee",
-   "family": "short_print-title-finished-before-the-coffee",
-   "text": "{title} finished before the coffee cooled, which is efficient, adorable, and slightly suspicious."
-  },
-  {
-   "id": "short_print-a-whole-duration-for-title",
-   "family": "short_print-a-whole-duration-for-title",
-   "text": "A whole {duration} for {title} — the printer barely had time to feel important about it."
-  },
-  {
-   "id": "short_print-title-is-done-already-and",
-   "family": "short_print-title-is-done-already-and",
-   "text": "{title} is done already, and the slicer spent longer naming the file than printing it."
-  },
-  {
-   "id": "short_print-the-legend-of-title-began",
-   "family": "short_print-the-legend-of-title-began",
-   "text": "The legend of {title} began, printed, and concluded within a single snack break."
-  },
-  {
-   "id": "short_print-printer-printed-title-in-duration",
-   "family": "short_print-printer-printed-title-in-duration",
-   "text": "{printer} printed {title} in {duration} and immediately looked around for a bigger assignment."
-  },
-  {
-   "id": "short_print-title-came-off-the-plate",
-   "family": "short_print-title-came-off-the-plate",
-   "text": "{title} came off the plate so quickly, it should legally be considered a magic trick."
-  },
-  {
-   "id": "short_print-all-that-anticipation-for-title",
-   "family": "short_print-all-that-anticipation-for-title",
-   "text": "All that anticipation for {title}, and it was over before the progress bar got comfortable."
-  },
-  {
-   "id": "short_print-title-took-duration-plenty-of",
-   "family": "short_print-title-took-duration-plenty-of",
-   "text": "{title} took {duration} — plenty of time if you are plastic, less if you are waiting."
-  },
-  {
-   "id": "short_print-tiny-job-tiny-timeline-title",
-   "family": "short_print-tiny-job-tiny-timeline-title",
-   "text": "Tiny job, tiny timeline: {title} finished before anyone could even brag about starting it."
-  },
-  {
-   "id": "short_print-title-in-material-is-complete",
-   "family": "short_print-title-in-material-is-complete",
-   "text": "{title} in {material} is complete, and the grand total of patience required was almost none."
-  },
-  {
-   "id": "short_print-printer-made-title-so-fast",
-   "family": "short_print-printer-made-title-so-fast",
-   "text": "{printer} made {title} so fast that quality control was mostly just surprised nodding."
-  },
-  {
-   "id": "short_print-title-finished-in-duration-barely",
-   "family": "short_print-title-finished-in-duration-barely",
-   "text": "{title} finished in {duration}, barely long enough for the nozzle to develop opinions."
-  },
-  {
-   "id": "short_print-title-took-duration-the-printer",
-   "family": "short_print-title-took-duration-the-printer",
-   "text": "{title} took {duration}; the printer spent more time negotiating its temperature."
-  },
-  {
-   "id": "short_print-in-duration-title-went-from",
-   "family": "short_print-in-duration-title-went-from",
-   "text": "In {duration}, {title} went from idea to a tiny new storage problem."
-  },
-  {
-   "id": "short_print-title-wrapped-in-duration-dramatic",
-   "family": "short_print-title-wrapped-in-duration-dramatic",
-   "text": "{title} wrapped in {duration}; dramatic music would have outlasted the print."
-  },
-  {
-   "id": "short_print-title-needed-duration-a-remarkably",
-   "family": "short_print-title-needed-duration-a-remarkably",
-   "text": "{title} needed {duration}, a remarkably short sentence in filament prison."
-  },
-  {
-   "id": "short_print-title-finished-in-duration-even",
-   "family": "short_print-title-finished-in-duration-even",
-   "text": "{title} finished in {duration}; even the progress bar looked surprised."
-  },
-  {
-   "id": "short_print-duration-for-title-feels-less",
-   "family": "short_print-duration-for-title-feels-less",
-   "text": "{duration} for {title} feels less like manufacturing and more like an industrial hiccup."
-  },
-  {
-   "id": "short_print-printer-completed-title-in-duration",
-   "family": "short_print-printer-completed-title-in-duration",
-   "text": "{printer} completed {title} in {duration}, then wondered whether that counted as exercise."
-  },
-  {
-   "id": "short_print-title-took-duration-the-hotend",
-   "family": "short_print-title-took-duration-the-hotend",
-   "text": "{title} took {duration}; the hotend barely had time to clear its throat."
-  },
-  {
-   "id": "short_print-slicing-title-took-longer-than",
-   "family": "short_print-slicing-title-took-longer-than",
-   "text": "Slicing {title} took longer than the {duration} it spent on the bed."
-  },
-  {
-   "id": "short_print-title-finished-in-duration-blink-2",
-   "family": "short_print-title-finished-in-duration-blink-2",
-   "text": "{title} finished in {duration}; blink and you missed the entire manufacturing cycle."
-  },
-  {
-   "id": "short_print-a-quick-duration-for-title",
-   "family": "short_print-a-quick-duration-for-title",
-   "text": "A quick {duration} for {title}; the cooling fan hardly reached cruising speed."
-  },
-  {
-   "id": "short_print-title-was-done-in-duration",
-   "family": "short_print-title-was-done-in-duration",
-   "text": "{title} was done in {duration}; that was practically an drive-thru plastic order."
-  },
-  {
-   "id": "short_print-duration-for-title-the-bed",
-   "family": "short_print-duration-for-title-the-bed",
-   "text": "{duration} for {title}; the bed spent longer preheating than melting actual filament."
-  },
-  {
-   "id": "short_print-title-printed-in-duration-patience",
-   "family": "short_print-title-printed-in-duration-patience",
-   "text": "{title} printed in {duration}; patience was never even invited to the workshop."
-  },
-  {
-   "id": "short_print-after-a-brief-duration-title",
-   "family": "short_print-after-a-brief-duration-title",
-   "text": "After a brief {duration}, {title} popped off like an impatient toaster pastry."
-  },
-  {
-   "id": "short_print-title-took-duration-printer-barely",
-   "family": "short_print-title-took-duration-printer-barely",
-   "text": "{title} took {duration}; {printer} barely stretched its mechanical legs for this."
-  },
-  {
-   "id": "short_print-that-was-duration-of-printing",
-   "family": "short_print-that-was-duration-of-printing",
-   "text": "That was {duration} of printing for {title}; hardly worth getting off the couch."
-  },
-  {
-   "id": "short_print-title-concluded-in-duration-the",
-   "family": "short_print-title-concluded-in-duration-the",
-   "text": "{title} concluded in {duration}, a whole print job in the time it takes coffee to cool."
-  },
-  {
-   "id": "short_print-a-swift-duration-for-title",
-   "family": "short_print-a-swift-duration-for-title",
-   "text": "A swift {duration} for {title}; quality control was mostly just a quick glance."
-  },
-  {
-   "id": "short_print-title-finished-in-duration-was",
-   "family": "short_print-title-finished-in-duration-was",
-   "text": "{title} finished in {duration}; was that a print or an aggressive sneeze?"
-  },
-  {
-   "id": "short_print-the-nozzle-touched-down-printed",
-   "family": "short_print-the-nozzle-touched-down-printed",
-   "text": "The nozzle touched down, printed {title} in {duration}, and immediately clocked out."
-  },
-  {
-   "id": "short_print-title-took-duration-the-print",
-   "family": "short_print-title-took-duration-the-print",
-   "text": "{title} took {duration}; the print bed barely even broke a light sweat."
-  },
-  {
-   "id": "short_print-in-just-duration-title-emerged",
-   "family": "short_print-in-just-duration-title-emerged",
-   "text": "In just {duration}, {title} emerged; micro-management was not even physically possible."
-  },
-  {
-   "id": "short_print-title-wrapped-up-in-duration",
-   "family": "short_print-title-wrapped-up-in-duration",
-   "text": "{title} wrapped up in {duration}; downloading the STL took more emotional energy."
-  },
-  {
-   "id": "short_print-that-duration-sprint-for-title",
-   "family": "short_print-that-duration-sprint-for-title",
-   "text": "That {duration} sprint for {title} proved speed can definitely outrun common sense."
-  },
-  {
-   "id": "short_print-title-took-duration-the-spool",
-   "family": "short_print-title-took-duration-the-spool",
-   "text": "{title} took {duration}; the spool hardly noticed a single revolution turned."
-  },
-  {
-   "id": "short_print-a-speedy-duration-for-title",
-   "family": "short_print-a-speedy-duration-for-title",
-   "text": "A speedy {duration} for {title}; you could not even finish making tea."
-  },
-  {
-   "id": "short_print-title-was-on-the-plate",
-   "family": "short_print-title-was-on-the-plate",
-   "text": "{title} was on the plate for {duration}, looking very proud and tiny."
-  },
-  {
-   "id": "short_print-in-duration-title-became-reality",
-   "family": "short_print-in-duration-title-became-reality",
-   "text": "In {duration}, {title} became reality; the build chamber is still lukewarm."
-  },
-  {
-   "id": "short_print-title-took-duration-printer-barely-2",
-   "family": "short_print-title-took-duration-printer-barely-2",
-   "text": "{title} took {duration}; {printer} barely registered that a file had started."
-  },
-  {
-   "id": "short_print-a-mere-duration-for-title",
-   "family": "short_print-a-mere-duration-for-title",
-   "text": "A mere {duration} for {title}; that was an impulse print in overdrive."
-  },
-  {
-   "id": "short_print-title-finished-in-duration-the",
-   "family": "short_print-title-finished-in-duration-the",
-   "text": "{title} finished in {duration}; the progress bar raced like a frightened rabbit."
-  },
-  {
-   "id": "short_print-all-done-with-title-in",
-   "family": "short_print-all-done-with-title-in",
-   "text": "All done with {title} in {duration}; that was practically an instant download."
-  },
-  {
-   "id": "short_print-title-took-duration-the-bed",
-   "family": "short_print-title-took-duration-the-bed",
-   "text": "{title} took {duration}; the bed scraper did not even have time to rest."
-  },
-  {
-   "id": "short_print-sprinted-through-title-in-duration",
-   "family": "short_print-sprinted-through-title-in-duration",
-   "text": "Sprinted through {title} in {duration}; congratulations on your brand new micro-trinket."
-  },
-  {
-   "id": "short_print-title-wrapped-in-duration-the",
-   "family": "short_print-title-wrapped-in-duration-the",
-   "text": "{title} wrapped in {duration}; the nozzle moved like it had dinner reservations."
-  },
-  {
-   "id": "short-print-title-was-done-in-duration",
-   "family": "short-print-title-was-done-in-duration",
-   "text": "{title} was done in {duration}, barely time to second-guess anything."
-  },
-  {
-   "id": "short-print-blink-and-it-printed-title",
-   "family": "short-print-blink-and-it-printed-title",
-   "text": "Blink and it printed: {title} in a brisk {duration}."
-  },
-  {
-   "id": "short-print-title-took-duration-a-print",
-   "family": "short-print-title-took-duration-a-print",
-   "text": "{title} took {duration}, a print with excellent time management."
-  },
-  {
-   "id": "short-print-short-sweet-and-sliced-title",
-   "family": "short-print-short-sweet-and-sliced-title",
-   "text": "Short, sweet, and sliced: {title} wrapped up in {duration}."
-  },
-  {
-   "id": "short-print-duration-flat-for-title-the",
-   "family": "short-print-duration-flat-for-title-the",
-   "text": "{duration} flat for {title}, the express lane of printing."
-  }
- ]
+  "_about": "Completed prints under 30 minutes.",
+  "_phase": "seed-v0 (#1002 attachment 1) + supplement additions (#1002 supplement via #1017 batch 2) + Phase 2 expansion (#1002 via #1022) + expansion (#1651)",
+  "_license": "Original to Print Handy; AGPL-3.0-only with the project.",
+  "entries": [
+    {
+      "id": "short_print-title-finished-in-duration-blink",
+      "family": "short_print-title-finished-in-duration-blink",
+      "text": "{title} finished in {duration} — blink, and the entire epic saga was already over."
+    },
+    {
+      "id": "short_print-after-all-that-setup-title",
+      "family": "short_print-after-all-that-setup-title",
+      "text": "After all that setup, {title} printed faster than the warm-up small talk about printing it."
+    },
+    {
+      "id": "short_print-title-duration-of-printing-three",
+      "family": "short_print-title-duration-of-printing-three",
+      "text": "{title}: {duration} of printing, three days of deciding whether it was worth printing."
+    },
+    {
+      "id": "short_print-the-build-plate-spent-longer",
+      "family": "short_print-the-build-plate-spent-longer",
+      "text": "The build plate spent longer getting ready than {title} spent becoming a finished object."
+    },
+    {
+      "id": "short_print-printer-cleared-its-throat-printed",
+      "family": "short_print-printer-cleared-its-throat-printed",
+      "text": "{printer} cleared its throat, printed {title}, and was basically done before the fan found its rhythm."
+    },
+    {
+      "id": "short_print-title-used-grams-grams-and",
+      "family": "short_print-title-used-grams-grams-and",
+      "text": "{title} used {grams} grams and {duration} — a snack-sized print with main-character confidence."
+    },
+    {
+      "id": "short_print-somewhere-a-duration-timer-is",
+      "family": "short_print-somewhere-a-duration-timer-is",
+      "text": "Somewhere, a {duration} timer is jealous of how quickly {title} wrapped up its whole career."
+    },
+    {
+      "id": "short_print-title-in-color-material-arrived",
+      "family": "short_print-title-in-color-material-arrived",
+      "text": "{title} in {color} {material} arrived so fast, the completion post feels like a drumroll for a sneeze."
+    },
+    {
+      "id": "short_print-that-was-less-a-print",
+      "family": "short_print-that-was-less-a-print",
+      "text": "That was less a print and more {printer} briefly thinking about {title} really, really hard."
+    },
+    {
+      "id": "short_print-title-finished-before-the-coffee",
+      "family": "short_print-title-finished-before-the-coffee",
+      "text": "{title} finished before the coffee cooled, which is efficient, adorable, and slightly suspicious."
+    },
+    {
+      "id": "short_print-a-whole-duration-for-title",
+      "family": "short_print-a-whole-duration-for-title",
+      "text": "A whole {duration} for {title} — the printer barely had time to feel important about it."
+    },
+    {
+      "id": "short_print-title-is-done-already-and",
+      "family": "short_print-title-is-done-already-and",
+      "text": "{title} is done already, and the slicer spent longer naming the file than printing it."
+    },
+    {
+      "id": "short_print-the-legend-of-title-began",
+      "family": "short_print-the-legend-of-title-began",
+      "text": "The legend of {title} began, printed, and concluded within a single snack break."
+    },
+    {
+      "id": "short_print-printer-printed-title-in-duration",
+      "family": "short_print-printer-printed-title-in-duration",
+      "text": "{printer} printed {title} in {duration} and immediately looked around for a bigger assignment."
+    },
+    {
+      "id": "short_print-title-came-off-the-plate",
+      "family": "short_print-title-came-off-the-plate",
+      "text": "{title} came off the plate so quickly, it should legally be considered a magic trick."
+    },
+    {
+      "id": "short_print-all-that-anticipation-for-title",
+      "family": "short_print-all-that-anticipation-for-title",
+      "text": "All that anticipation for {title}, and it was over before the progress bar got comfortable."
+    },
+    {
+      "id": "short_print-title-took-duration-plenty-of",
+      "family": "short_print-title-took-duration-plenty-of",
+      "text": "{title} took {duration} — plenty of time if you are plastic, less if you are waiting."
+    },
+    {
+      "id": "short_print-tiny-job-tiny-timeline-title",
+      "family": "short_print-tiny-job-tiny-timeline-title",
+      "text": "Tiny job, tiny timeline: {title} finished before anyone could even brag about starting it."
+    },
+    {
+      "id": "short_print-title-in-material-is-complete",
+      "family": "short_print-title-in-material-is-complete",
+      "text": "{title} in {material} is complete, and the grand total of patience required was almost none."
+    },
+    {
+      "id": "short_print-printer-made-title-so-fast",
+      "family": "short_print-printer-made-title-so-fast",
+      "text": "{printer} made {title} so fast that quality control was mostly just surprised nodding."
+    },
+    {
+      "id": "short_print-title-finished-in-duration-barely",
+      "family": "short_print-title-finished-in-duration-barely",
+      "text": "{title} finished in {duration}, barely long enough for the nozzle to develop opinions."
+    },
+    {
+      "id": "short_print-title-took-duration-the-printer",
+      "family": "short_print-title-took-duration-the-printer",
+      "text": "{title} took {duration}; the printer spent more time negotiating its temperature."
+    },
+    {
+      "id": "short_print-in-duration-title-went-from",
+      "family": "short_print-in-duration-title-went-from",
+      "text": "In {duration}, {title} went from idea to a tiny new storage problem."
+    },
+    {
+      "id": "short_print-title-wrapped-in-duration-dramatic",
+      "family": "short_print-title-wrapped-in-duration-dramatic",
+      "text": "{title} wrapped in {duration}; dramatic music would have outlasted the print."
+    },
+    {
+      "id": "short_print-title-needed-duration-a-remarkably",
+      "family": "short_print-title-needed-duration-a-remarkably",
+      "text": "{title} needed {duration}, a remarkably short sentence in filament prison."
+    },
+    {
+      "id": "short_print-title-finished-in-duration-even",
+      "family": "short_print-title-finished-in-duration-even",
+      "text": "{title} finished in {duration}; even the progress bar looked surprised."
+    },
+    {
+      "id": "short_print-duration-for-title-feels-less",
+      "family": "short_print-duration-for-title-feels-less",
+      "text": "{duration} for {title} feels less like manufacturing and more like an industrial hiccup."
+    },
+    {
+      "id": "short_print-printer-completed-title-in-duration",
+      "family": "short_print-printer-completed-title-in-duration",
+      "text": "{printer} completed {title} in {duration}, then wondered whether that counted as exercise."
+    },
+    {
+      "id": "short_print-title-took-duration-the-hotend",
+      "family": "short_print-title-took-duration-the-hotend",
+      "text": "{title} took {duration}; the hotend barely had time to clear its throat."
+    },
+    {
+      "id": "short_print-slicing-title-took-longer-than",
+      "family": "short_print-slicing-title-took-longer-than",
+      "text": "Slicing {title} took longer than the {duration} it spent on the bed."
+    },
+    {
+      "id": "short_print-title-finished-in-duration-blink-2",
+      "family": "short_print-title-finished-in-duration-blink-2",
+      "text": "{title} finished in {duration}; blink and you missed the entire manufacturing cycle."
+    },
+    {
+      "id": "short_print-a-quick-duration-for-title",
+      "family": "short_print-a-quick-duration-for-title",
+      "text": "A quick {duration} for {title}; the cooling fan hardly reached cruising speed."
+    },
+    {
+      "id": "short_print-title-was-done-in-duration",
+      "family": "short_print-title-was-done-in-duration",
+      "text": "{title} was done in {duration}; that was practically an drive-thru plastic order."
+    },
+    {
+      "id": "short_print-duration-for-title-the-bed",
+      "family": "short_print-duration-for-title-the-bed",
+      "text": "{duration} for {title}; the bed spent longer preheating than melting actual filament."
+    },
+    {
+      "id": "short_print-title-printed-in-duration-patience",
+      "family": "short_print-title-printed-in-duration-patience",
+      "text": "{title} printed in {duration}; patience was never even invited to the workshop."
+    },
+    {
+      "id": "short_print-after-a-brief-duration-title",
+      "family": "short_print-after-a-brief-duration-title",
+      "text": "After a brief {duration}, {title} popped off like an impatient toaster pastry."
+    },
+    {
+      "id": "short_print-title-took-duration-printer-barely",
+      "family": "short_print-title-took-duration-printer-barely",
+      "text": "{title} took {duration}; {printer} barely stretched its mechanical legs for this."
+    },
+    {
+      "id": "short_print-that-was-duration-of-printing",
+      "family": "short_print-that-was-duration-of-printing",
+      "text": "That was {duration} of printing for {title}; hardly worth getting off the couch."
+    },
+    {
+      "id": "short_print-title-concluded-in-duration-the",
+      "family": "short_print-title-concluded-in-duration-the",
+      "text": "{title} concluded in {duration}, a whole print job in the time it takes coffee to cool."
+    },
+    {
+      "id": "short_print-a-swift-duration-for-title",
+      "family": "short_print-a-swift-duration-for-title",
+      "text": "A swift {duration} for {title}; quality control was mostly just a quick glance."
+    },
+    {
+      "id": "short_print-title-finished-in-duration-was",
+      "family": "short_print-title-finished-in-duration-was",
+      "text": "{title} finished in {duration}; was that a print or an aggressive sneeze?"
+    },
+    {
+      "id": "short_print-the-nozzle-touched-down-printed",
+      "family": "short_print-the-nozzle-touched-down-printed",
+      "text": "The nozzle touched down, printed {title} in {duration}, and immediately clocked out."
+    },
+    {
+      "id": "short_print-title-took-duration-the-print",
+      "family": "short_print-title-took-duration-the-print",
+      "text": "{title} took {duration}; the print bed barely even broke a light sweat."
+    },
+    {
+      "id": "short_print-in-just-duration-title-emerged",
+      "family": "short_print-in-just-duration-title-emerged",
+      "text": "In just {duration}, {title} emerged; micro-management was not even physically possible."
+    },
+    {
+      "id": "short_print-title-wrapped-up-in-duration",
+      "family": "short_print-title-wrapped-up-in-duration",
+      "text": "{title} wrapped up in {duration}; downloading the STL took more emotional energy."
+    },
+    {
+      "id": "short_print-that-duration-sprint-for-title",
+      "family": "short_print-that-duration-sprint-for-title",
+      "text": "That {duration} sprint for {title} proved speed can definitely outrun common sense."
+    },
+    {
+      "id": "short_print-title-took-duration-the-spool",
+      "family": "short_print-title-took-duration-the-spool",
+      "text": "{title} took {duration}; the spool hardly noticed a single revolution turned."
+    },
+    {
+      "id": "short_print-a-speedy-duration-for-title",
+      "family": "short_print-a-speedy-duration-for-title",
+      "text": "A speedy {duration} for {title}; you could not even finish making tea."
+    },
+    {
+      "id": "short_print-title-was-on-the-plate",
+      "family": "short_print-title-was-on-the-plate",
+      "text": "{title} was on the plate for {duration}, looking very proud and tiny."
+    },
+    {
+      "id": "short_print-in-duration-title-became-reality",
+      "family": "short_print-in-duration-title-became-reality",
+      "text": "In {duration}, {title} became reality; the build chamber is still lukewarm."
+    },
+    {
+      "id": "short_print-title-took-duration-printer-barely-2",
+      "family": "short_print-title-took-duration-printer-barely-2",
+      "text": "{title} took {duration}; {printer} barely registered that a file had started."
+    },
+    {
+      "id": "short_print-a-mere-duration-for-title",
+      "family": "short_print-a-mere-duration-for-title",
+      "text": "A mere {duration} for {title}; that was an impulse print in overdrive."
+    },
+    {
+      "id": "short-print-sharp-v7-10",
+      "family": "short-print-sharp-v7-10",
+      "text": "The printer demonstrated the advantage of making things that require almost no actual manufacturing."
+    },
+    {
+      "id": "short-print-sharp-v7-9",
+      "family": "short-print-sharp-v7-9",
+      "text": "The project ended before the slicer had time to develop a meaningful personality."
+    },
+    {
+      "id": "short-print-sharp-v7-8",
+      "family": "short-print-sharp-v7-8",
+      "text": "A small manufacturing achievement required a very large collection of equipment."
+    },
+    {
+      "id": "short-print-sharp-v7-7",
+      "family": "short-print-sharp-v7-7",
+      "text": "The printer finished the task before the owner's explanation of why it needed an upgrade."
+    },
+    {
+      "id": "short-print-sharp-v7-6",
+      "family": "short-print-sharp-v7-6",
+      "text": "The build took {duration}, leaving the remainder of the evening available for buying more filament."
+    },
+    {
+      "id": "short-print-sharp-v7-5",
+      "family": "short-print-sharp-v7-5",
+      "text": "{title} had the short production run usually associated with a product nobody ordered."
+    },
+    {
+      "id": "short-print-sharp-v7-4",
+      "family": "short-print-sharp-v7-4",
+      "text": "The manufacturing process was brief enough to conceal its true cost from the household budget."
+    },
+    {
+      "id": "short-print-sharp-v7-3",
+      "family": "short-print-sharp-v7-3",
+      "text": "The machine completed the assignment before the engineering department could convene a meeting."
+    },
+    {
+      "id": "short-print-sharp-v7-2",
+      "family": "short-print-sharp-v7-2",
+      "text": "Production took less time than the debate about whether this counted as a useful print."
+    },
+    {
+      "id": "short-print-sharp-v7-1",
+      "family": "short-print-sharp-v7-1",
+      "text": "{duration} is barely enough time to remember where the filament receipt went."
+    }
+  ]
 }
