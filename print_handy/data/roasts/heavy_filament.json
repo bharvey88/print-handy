@@ -1,322 +1,322 @@
 {
- "_about": "Completed prints that used 150 grams or more.",
- "_phase": "seed-v0 (#1002 attachment 1) + supplement additions (#1002 supplement via #1017 batch 2) + Phase 2 expansion (#1002 via #1022) + expansion (#1651)",
- "_license": "Original to Print Handy; AGPL-3.0-only with the project.",
- "entries": [
-  {
-   "id": "heavy_filament-grams-grams-for-title-that",
-   "family": "heavy_filament-grams-grams-for-title-that",
-   "text": "{grams} grams for {title} — that is not a print, that is a filament commitment with witnesses."
-  },
-  {
-   "id": "heavy_filament-title-ate-grams-grams-of",
-   "family": "heavy_filament-title-ate-grams-grams-of",
-   "text": "{title} ate {grams} grams of {material}, and the spool is now reconsidering its life choices."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-has",
-   "family": "heavy_filament-at-grams-grams-title-has",
-   "text": "At {grams} grams, {title} has its own gravitational pull and possibly its own weather system."
-  },
-  {
-   "id": "heavy_filament-printer-turned-grams-grams-of",
-   "family": "heavy_filament-printer-turned-grams-grams-of",
-   "text": "{printer} turned {grams} grams of {color} {material} into {title}, which is alchemy with more stringing."
-  },
-  {
-   "id": "heavy_filament-title-weighs-in-at-grams",
-   "family": "heavy_filament-title-weighs-in-at-grams",
-   "text": "{title} weighs in at {grams} grams, officially heavier than the patience that produced it."
-  },
-  {
-   "id": "heavy_filament-the-spool-gave-grams-grams",
-   "family": "heavy_filament-the-spool-gave-grams-grams",
-   "text": "The spool gave {grams} grams to {title} and would like that sacrifice acknowledged in the group chat."
-  },
-  {
-   "id": "heavy_filament-grams-grams-later-title-is",
-   "family": "heavy_filament-grams-grams-later-title-is",
-   "text": "{grams} grams later, {title} is less desk accessory and more small, determined furniture."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-like",
-   "family": "heavy_filament-title-consumed-grams-grams-like",
-   "text": "{title} consumed {grams} grams like it was training for a filament-eating contest nobody announced."
-  },
-  {
-   "id": "heavy_filament-with-grams-grams-inside-it",
-   "family": "heavy_filament-with-grams-grams-inside-it",
-   "text": "With {grams} grams inside it, {title} could survive a drop, a move, and light emotional neglect."
-  },
-  {
-   "id": "heavy_filament-material-stocks-fell-sharply-after",
-   "family": "heavy_filament-material-stocks-fell-sharply-after",
-   "text": "{material} stocks fell sharply after {title} personally withdrew {grams} grams from the spool."
-  },
-  {
-   "id": "heavy_filament-title-is-grams-grams-of",
-   "family": "heavy_filament-title-is-grams-grams-of",
-   "text": "{title} is {grams} grams of {color} confidence, and subtlety was left out of the slice entirely."
-  },
-  {
-   "id": "heavy_filament-printing-title-took-grams-grams",
-   "family": "heavy_filament-printing-title-took-grams-grams",
-   "text": "Printing {title} took {grams} grams, so the next spool in line just quietly scooted backward."
-  },
-  {
-   "id": "heavy_filament-grams-grams-of-filament-walked",
-   "family": "heavy_filament-grams-grams-of-filament-walked",
-   "text": "{grams} grams of filament walked into {printer} and walked out as one very committed {title}."
-  },
-  {
-   "id": "heavy_filament-title-now-contains-grams-grams",
-   "family": "heavy_filament-title-now-contains-grams-grams",
-   "text": "{title} now contains {grams} grams, several life lessons, and most of a spool's retirement savings."
-  },
-  {
-   "id": "heavy_filament-that-is-grams-grams-dedicated",
-   "family": "heavy_filament-that-is-grams-grams-dedicated",
-   "text": "That is {grams} grams dedicated to {title}, a level of support most houseplants never receive."
-  },
-  {
-   "id": "heavy_filament-printer-spent-grams-grams-on",
-   "family": "heavy_filament-printer-spent-grams-grams-on",
-   "text": "{printer} spent {grams} grams on {title}, and the empty spool core is now just modern art."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-the",
-   "family": "heavy_filament-title-consumed-grams-grams-the",
-   "text": "{title} consumed {grams} grams; the spool has requested a formal accounting."
-  },
-  {
-   "id": "heavy_filament-grams-grams-went-into-title",
-   "family": "heavy_filament-grams-grams-went-into-title",
-   "text": "{grams} grams went into {title}, and none of them received overtime."
-  },
-  {
-   "id": "heavy_filament-title-cost-grams-grams-of",
-   "family": "heavy_filament-title-cost-grams-grams-of",
-   "text": "{title} cost {grams} grams of plastic and an entire spool's trust."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-has-2",
-   "family": "heavy_filament-at-grams-grams-title-has-2",
-   "text": "At {grams} grams, {title} has crossed from accessory into structural commitment."
-  },
-  {
-   "id": "heavy_filament-title-is-grams-grams-of-2",
-   "family": "heavy_filament-title-is-grams-grams-of-2",
-   "text": "{title} is {grams} grams of evidence that infill is a personality trait."
-  },
-  {
-   "id": "heavy_filament-printer-fed-grams-grams-into",
-   "family": "heavy_filament-printer-fed-grams-grams-into",
-   "text": "{printer} fed {grams} grams into {title} and asked whether this qualifies as bulk manufacturing."
-  },
-  {
-   "id": "heavy_filament-an-accountant-would-call-grams",
-   "family": "heavy_filament-an-accountant-would-call-grams",
-   "text": "An accountant would call {grams} grams for {title} a material event."
-  },
-  {
-   "id": "heavy_filament-title-required-grams-grams-so",
-   "family": "heavy_filament-title-required-grams-grams-so",
-   "text": "{title} required {grams} grams, so the filament budget filed for protective custody."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-that",
-   "family": "heavy_filament-title-consumed-grams-grams-that",
-   "text": "{title} consumed {grams} grams; that spool was practically liquidated for this object."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-is",
-   "family": "heavy_filament-at-grams-grams-title-is",
-   "text": "At {grams} grams, {title} is heavy enough to serve as an improvised anchor."
-  },
-  {
-   "id": "heavy_filament-title-ate-grams-grams-the",
-   "family": "heavy_filament-title-ate-grams-grams-the",
-   "text": "{title} ate {grams} grams; the spool core is now looking completely skeletal."
-  },
-  {
-   "id": "heavy_filament-we-sacrificed-grams-grams-for",
-   "family": "heavy_filament-we-sacrificed-grams-grams-for",
-   "text": "We sacrificed {grams} grams for {title}; the plastic footprint is officially immense."
-  },
-  {
-   "id": "heavy_filament-title-absorbed-grams-grams-you",
-   "family": "heavy_filament-title-absorbed-grams-grams-you",
-   "text": "{title} absorbed {grams} grams; you are essentially printing solid plastic bricks now."
-  },
-  {
-   "id": "heavy_filament-that-is-grams-grams-dedicated-2",
-   "family": "heavy_filament-that-is-grams-grams-dedicated-2",
-   "text": "That is {grams} grams dedicated to {title}; your filament budget is screaming silently."
-  },
-  {
-   "id": "heavy_filament-title-weighs-grams-grams-drop",
-   "family": "heavy_filament-title-weighs-grams-grams-drop",
-   "text": "{title} weighs {grams} grams; drop it and test the structural integrity of flooring."
-  },
-  {
-   "id": "heavy_filament-the-spool-gave-grams-grams-2",
-   "family": "heavy_filament-the-spool-gave-grams-grams-2",
-   "text": "The spool gave {grams} grams to {title}; please hold a brief commemorative service."
-  },
-  {
-   "id": "heavy_filament-title-devoured-grams-grams-the",
-   "family": "heavy_filament-title-devoured-grams-grams-the",
-   "text": "{title} devoured {grams} grams; the extruder gears definitely earned their keep today."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-could",
-   "family": "heavy_filament-at-grams-grams-title-could",
-   "text": "At {grams} grams, {title} could survive nuclear fallout and mild domestic neglect."
-  },
-  {
-   "id": "heavy_filament-title-swallowed-grams-grams-the",
-   "family": "heavy_filament-title-swallowed-grams-grams-the",
-   "text": "{title} swallowed {grams} grams; the spool holder is spinning in stunned disbelief."
-  },
-  {
-   "id": "heavy_filament-you-poured-grams-grams-into",
-   "family": "heavy_filament-you-poured-grams-grams-into",
-   "text": "You poured {grams} grams into {title}; subtle infill was clearly never an option."
-  },
-  {
-   "id": "heavy_filament-title-demanded-grams-grams-the",
-   "family": "heavy_filament-title-demanded-grams-grams-the",
-   "text": "{title} demanded {grams} grams; the cardboard spool core is visible from across room."
-  },
-  {
-   "id": "heavy_filament-that-is-grams-grams-inside",
-   "family": "heavy_filament-that-is-grams-grams-inside",
-   "text": "That is {grams} grams inside {title}; you printed a small, dense plastic asteroid."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-the-2",
-   "family": "heavy_filament-title-consumed-grams-grams-the-2",
-   "text": "{title} consumed {grams} grams; the filament manufacturer sends their heartfelt thank-you card."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-has-3",
-   "family": "heavy_filament-at-grams-grams-title-has-3",
-   "text": "At {grams} grams, {title} has achieved genuine gravitational pull on the workbench."
-  },
-  {
-   "id": "heavy_filament-title-drank-grams-grams-like",
-   "family": "heavy_filament-title-drank-grams-grams-like",
-   "text": "{title} drank {grams} grams like water; the spool will never truly recover."
-  },
-  {
-   "id": "heavy_filament-feeding-grams-grams-to-title",
-   "family": "heavy_filament-feeding-grams-grams-to-title",
-   "text": "Feeding {grams} grams to {title} is the definition of lavish filament expenditure."
-  },
-  {
-   "id": "heavy_filament-title-clocked-in-at-grams",
-   "family": "heavy_filament-title-clocked-in-at-grams",
-   "text": "{title} clocked in at {grams} grams; the shelf groaned when receiving it."
-  },
-  {
-   "id": "heavy_filament-that-was-grams-grams-of",
-   "family": "heavy_filament-that-was-grams-grams-of",
-   "text": "That was {grams} grams of commitment to {title}; hope you like heavy decor."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-the-3",
-   "family": "heavy_filament-title-consumed-grams-grams-the-3",
-   "text": "{title} consumed {grams} grams; the spool is officially on its retirement victory-lap."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-is-2",
-   "family": "heavy_filament-at-grams-grams-title-is-2",
-   "text": "At {grams} grams, {title} is less an accessory and more a blunt weapon."
-  },
-  {
-   "id": "heavy_filament-you-spent-grams-grams-on",
-   "family": "heavy_filament-you-spent-grams-grams-on",
-   "text": "You spent {grams} grams on {title}; that spool deserved a much better legacy."
-  },
-  {
-   "id": "heavy_filament-title-used-grams-grams-the",
-   "family": "heavy_filament-title-used-grams-grams-the",
-   "text": "{title} used {grams} grams; the infill was set to sheer unadulterated paranoia."
-  },
-  {
-   "id": "heavy_filament-with-grams-grams-inside-title",
-   "family": "heavy_filament-with-grams-grams-inside-title",
-   "text": "With {grams} grams inside, {title} will outlive the desk it currently rests upon."
-  },
-  {
-   "id": "heavy_filament-title-swallowed-grams-grams-the-2",
-   "family": "heavy_filament-title-swallowed-grams-grams-the-2",
-   "text": "{title} swallowed {grams} grams; the filament delivery driver knows your name now."
-  },
-  {
-   "id": "heavy_filament-that-grams-gram-chunk-of",
-   "family": "heavy_filament-that-grams-gram-chunk-of",
-   "text": "That {grams} gram chunk of plastic called {title} could double as doorstop."
-  },
-  {
-   "id": "heavy_filament-title-burned-through-grams-grams",
-   "family": "heavy_filament-title-burned-through-grams-grams",
-   "text": "{title} burned through {grams} grams; the spool looks like an abandoned wheel."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-represents",
-   "family": "heavy_filament-at-grams-grams-title-represents",
-   "text": "At {grams} grams, {title} represents serious financial and emotional investment in plastic."
-  },
-  {
-   "id": "heavy_filament-you-dedicated-grams-grams-to",
-   "family": "heavy_filament-you-dedicated-grams-grams-to",
-   "text": "You dedicated {grams} grams to {title}; please tell us it serves a purpose."
-  },
-  {
-   "id": "heavy_filament-title-ate-grams-grams-the-2",
-   "family": "heavy_filament-title-ate-grams-grams-the-2",
-   "text": "{title} ate {grams} grams; the empty spool is now available for craft projects."
-  },
-  {
-   "id": "heavy_filament-that-is-grams-grams-of",
-   "family": "heavy_filament-that-is-grams-grams-of",
-   "text": "That is {grams} grams of polymer that will never see the light again."
-  },
-  {
-   "id": "heavy_filament-title-consumed-grams-grams-the-4",
-   "family": "heavy_filament-title-consumed-grams-grams-the-4",
-   "text": "{title} consumed {grams} grams; the extruder motor is sweating through its casing."
-  },
-  {
-   "id": "heavy_filament-at-grams-grams-title-is-3",
-   "family": "heavy_filament-at-grams-grams-title-is-3",
-   "text": "At {grams} grams, {title} is officially the heaviest regret on the workbench."
-  },
-  {
-   "id": "heavy-filament-title-at-grams-grams-could",
-   "family": "heavy-filament-title-at-grams-grams-could",
-   "text": "{title} at {grams} grams could anchor a small boat or a large opinion."
-  },
-  {
-   "id": "heavy-filament-grams-grams-of-material-gave",
-   "family": "heavy-filament-grams-grams-of-material-gave",
-   "text": "{grams} grams of {material} gave {title} permanent-resident energy."
-  },
-  {
-   "id": "heavy-filament-the-scale-respects-title-and",
-   "family": "heavy-filament-the-scale-respects-title-and",
-   "text": "The scale respects {title} and its {grams} grams of pure commitment."
-  },
-  {
-   "id": "heavy-filament-title-is-grams-grams-of",
-   "family": "heavy-filament-title-is-grams-grams-of",
-   "text": "{title} is {grams} grams of not going anywhere, ever, for anyone."
-  },
-  {
-   "id": "heavy-filament-heavyweight-paperwork-filed-title-grams",
-   "family": "heavy-filament-heavyweight-paperwork-filed-title-grams",
-   "text": "Heavyweight paperwork filed: {title}, {grams} grams, no appeals expected."
-  }
- ]
+  "_about": "Completed prints that used 150 grams or more.",
+  "_phase": "seed-v0 (#1002 attachment 1) + supplement additions (#1002 supplement via #1017 batch 2) + Phase 2 expansion (#1002 via #1022) + expansion (#1651)",
+  "_license": "Original to Print Handy; AGPL-3.0-only with the project.",
+  "entries": [
+    {
+      "id": "heavy_filament-grams-grams-for-title-that",
+      "family": "heavy_filament-grams-grams-for-title-that",
+      "text": "{grams} grams for {title} — that is not a print, that is a filament commitment with witnesses."
+    },
+    {
+      "id": "heavy_filament-title-ate-grams-grams-of",
+      "family": "heavy_filament-title-ate-grams-grams-of",
+      "text": "{title} ate {grams} grams of {material}, and the spool is now reconsidering its life choices."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-has",
+      "family": "heavy_filament-at-grams-grams-title-has",
+      "text": "At {grams} grams, {title} has its own gravitational pull and possibly its own weather system."
+    },
+    {
+      "id": "heavy_filament-printer-turned-grams-grams-of",
+      "family": "heavy_filament-printer-turned-grams-grams-of",
+      "text": "{printer} turned {grams} grams of {color} {material} into {title}, which is alchemy with more stringing."
+    },
+    {
+      "id": "heavy_filament-title-weighs-in-at-grams",
+      "family": "heavy_filament-title-weighs-in-at-grams",
+      "text": "{title} weighs in at {grams} grams, officially heavier than the patience that produced it."
+    },
+    {
+      "id": "heavy_filament-the-spool-gave-grams-grams",
+      "family": "heavy_filament-the-spool-gave-grams-grams",
+      "text": "The spool gave {grams} grams to {title} and would like that sacrifice acknowledged in the group chat."
+    },
+    {
+      "id": "heavy_filament-grams-grams-later-title-is",
+      "family": "heavy_filament-grams-grams-later-title-is",
+      "text": "{grams} grams later, {title} is less desk accessory and more small, determined furniture."
+    },
+    {
+      "id": "heavy_filament-title-consumed-grams-grams-like",
+      "family": "heavy_filament-title-consumed-grams-grams-like",
+      "text": "{title} consumed {grams} grams like it was training for a filament-eating contest nobody announced."
+    },
+    {
+      "id": "heavy_filament-with-grams-grams-inside-it",
+      "family": "heavy_filament-with-grams-grams-inside-it",
+      "text": "With {grams} grams inside it, {title} could survive a drop, a move, and light emotional neglect."
+    },
+    {
+      "id": "heavy_filament-material-stocks-fell-sharply-after",
+      "family": "heavy_filament-material-stocks-fell-sharply-after",
+      "text": "{material} stocks fell sharply after {title} personally withdrew {grams} grams from the spool."
+    },
+    {
+      "id": "heavy_filament-title-is-grams-grams-of",
+      "family": "heavy_filament-title-is-grams-grams-of",
+      "text": "{title} is {grams} grams of {color} confidence, and subtlety was left out of the slice entirely."
+    },
+    {
+      "id": "heavy_filament-printing-title-took-grams-grams",
+      "family": "heavy_filament-printing-title-took-grams-grams",
+      "text": "Printing {title} took {grams} grams, so the next spool in line just quietly scooted backward."
+    },
+    {
+      "id": "heavy_filament-grams-grams-of-filament-walked",
+      "family": "heavy_filament-grams-grams-of-filament-walked",
+      "text": "{grams} grams of filament walked into {printer} and walked out as one very committed {title}."
+    },
+    {
+      "id": "heavy_filament-title-now-contains-grams-grams",
+      "family": "heavy_filament-title-now-contains-grams-grams",
+      "text": "{title} now contains {grams} grams, several life lessons, and most of a spool's retirement savings."
+    },
+    {
+      "id": "heavy_filament-that-is-grams-grams-dedicated",
+      "family": "heavy_filament-that-is-grams-grams-dedicated",
+      "text": "That is {grams} grams dedicated to {title}, a level of support most houseplants never receive."
+    },
+    {
+      "id": "heavy_filament-printer-spent-grams-grams-on",
+      "family": "heavy_filament-printer-spent-grams-grams-on",
+      "text": "{printer} spent {grams} grams on {title}, and the empty spool core is now just modern art."
+    },
+    {
+      "id": "heavy_filament-title-consumed-grams-grams-the",
+      "family": "heavy_filament-title-consumed-grams-grams-the",
+      "text": "{title} consumed {grams} grams; the spool has requested a formal accounting."
+    },
+    {
+      "id": "heavy_filament-grams-grams-went-into-title",
+      "family": "heavy_filament-grams-grams-went-into-title",
+      "text": "{grams} grams went into {title}, and none of them received overtime."
+    },
+    {
+      "id": "heavy_filament-title-cost-grams-grams-of",
+      "family": "heavy_filament-title-cost-grams-grams-of",
+      "text": "{title} cost {grams} grams of plastic and an entire spool's trust."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-has-2",
+      "family": "heavy_filament-at-grams-grams-title-has-2",
+      "text": "At {grams} grams, {title} has crossed from accessory into structural commitment."
+    },
+    {
+      "id": "heavy_filament-title-is-grams-grams-of-2",
+      "family": "heavy_filament-title-is-grams-grams-of-2",
+      "text": "{title} is {grams} grams of evidence that infill is a personality trait."
+    },
+    {
+      "id": "heavy_filament-printer-fed-grams-grams-into",
+      "family": "heavy_filament-printer-fed-grams-grams-into",
+      "text": "{printer} fed {grams} grams into {title} and asked whether this qualifies as bulk manufacturing."
+    },
+    {
+      "id": "heavy_filament-an-accountant-would-call-grams",
+      "family": "heavy_filament-an-accountant-would-call-grams",
+      "text": "An accountant would call {grams} grams for {title} a material event."
+    },
+    {
+      "id": "heavy_filament-title-required-grams-grams-so",
+      "family": "heavy_filament-title-required-grams-grams-so",
+      "text": "{title} required {grams} grams, so the filament budget filed for protective custody."
+    },
+    {
+      "id": "heavy_filament-title-consumed-grams-grams-that",
+      "family": "heavy_filament-title-consumed-grams-grams-that",
+      "text": "{title} consumed {grams} grams; that spool was practically liquidated for this object."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-is",
+      "family": "heavy_filament-at-grams-grams-title-is",
+      "text": "At {grams} grams, {title} is heavy enough to serve as an improvised anchor."
+    },
+    {
+      "id": "heavy_filament-title-ate-grams-grams-the",
+      "family": "heavy_filament-title-ate-grams-grams-the",
+      "text": "{title} ate {grams} grams; the spool core is now looking completely skeletal."
+    },
+    {
+      "id": "heavy_filament-we-sacrificed-grams-grams-for",
+      "family": "heavy_filament-we-sacrificed-grams-grams-for",
+      "text": "We sacrificed {grams} grams for {title}; the plastic footprint is officially immense."
+    },
+    {
+      "id": "heavy_filament-title-absorbed-grams-grams-you",
+      "family": "heavy_filament-title-absorbed-grams-grams-you",
+      "text": "{title} absorbed {grams} grams; you are essentially printing solid plastic bricks now."
+    },
+    {
+      "id": "heavy_filament-that-is-grams-grams-dedicated-2",
+      "family": "heavy_filament-that-is-grams-grams-dedicated-2",
+      "text": "That is {grams} grams dedicated to {title}; your filament budget is screaming silently."
+    },
+    {
+      "id": "heavy_filament-title-weighs-grams-grams-drop",
+      "family": "heavy_filament-title-weighs-grams-grams-drop",
+      "text": "{title} weighs {grams} grams; drop it and test the structural integrity of flooring."
+    },
+    {
+      "id": "heavy_filament-the-spool-gave-grams-grams-2",
+      "family": "heavy_filament-the-spool-gave-grams-grams-2",
+      "text": "The spool gave {grams} grams to {title}; please hold a brief commemorative service."
+    },
+    {
+      "id": "heavy_filament-title-devoured-grams-grams-the",
+      "family": "heavy_filament-title-devoured-grams-grams-the",
+      "text": "{title} devoured {grams} grams; the extruder gears definitely earned their keep today."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-could",
+      "family": "heavy_filament-at-grams-grams-title-could",
+      "text": "At {grams} grams, {title} could survive nuclear fallout and mild domestic neglect."
+    },
+    {
+      "id": "heavy_filament-title-swallowed-grams-grams-the",
+      "family": "heavy_filament-title-swallowed-grams-grams-the",
+      "text": "{title} swallowed {grams} grams; the spool holder is spinning in stunned disbelief."
+    },
+    {
+      "id": "heavy_filament-you-poured-grams-grams-into",
+      "family": "heavy_filament-you-poured-grams-grams-into",
+      "text": "You poured {grams} grams into {title}; subtle infill was clearly never an option."
+    },
+    {
+      "id": "heavy_filament-title-demanded-grams-grams-the",
+      "family": "heavy_filament-title-demanded-grams-grams-the",
+      "text": "{title} demanded {grams} grams; the cardboard spool core is visible from across room."
+    },
+    {
+      "id": "heavy_filament-that-is-grams-grams-inside",
+      "family": "heavy_filament-that-is-grams-grams-inside",
+      "text": "That is {grams} grams inside {title}; you printed a small, dense plastic asteroid."
+    },
+    {
+      "id": "heavy_filament-title-consumed-grams-grams-the-2",
+      "family": "heavy_filament-title-consumed-grams-grams-the-2",
+      "text": "{title} consumed {grams} grams; the filament manufacturer sends their heartfelt thank-you card."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-has-3",
+      "family": "heavy_filament-at-grams-grams-title-has-3",
+      "text": "At {grams} grams, {title} has achieved genuine gravitational pull on the workbench."
+    },
+    {
+      "id": "heavy_filament-title-drank-grams-grams-like",
+      "family": "heavy_filament-title-drank-grams-grams-like",
+      "text": "{title} drank {grams} grams like water; the spool will never truly recover."
+    },
+    {
+      "id": "heavy_filament-feeding-grams-grams-to-title",
+      "family": "heavy_filament-feeding-grams-grams-to-title",
+      "text": "Feeding {grams} grams to {title} is the definition of lavish filament expenditure."
+    },
+    {
+      "id": "heavy_filament-title-clocked-in-at-grams",
+      "family": "heavy_filament-title-clocked-in-at-grams",
+      "text": "{title} clocked in at {grams} grams; the shelf groaned when receiving it."
+    },
+    {
+      "id": "heavy_filament-that-was-grams-grams-of",
+      "family": "heavy_filament-that-was-grams-grams-of",
+      "text": "That was {grams} grams of commitment to {title}; hope you like heavy decor."
+    },
+    {
+      "id": "heavy_filament-title-consumed-grams-grams-the-3",
+      "family": "heavy_filament-title-consumed-grams-grams-the-3",
+      "text": "{title} consumed {grams} grams; the spool is officially on its retirement victory-lap."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-is-2",
+      "family": "heavy_filament-at-grams-grams-title-is-2",
+      "text": "At {grams} grams, {title} is less an accessory and more a blunt weapon."
+    },
+    {
+      "id": "heavy_filament-you-spent-grams-grams-on",
+      "family": "heavy_filament-you-spent-grams-grams-on",
+      "text": "You spent {grams} grams on {title}; that spool deserved a much better legacy."
+    },
+    {
+      "id": "heavy_filament-title-used-grams-grams-the",
+      "family": "heavy_filament-title-used-grams-grams-the",
+      "text": "{title} used {grams} grams; the infill was set to sheer unadulterated paranoia."
+    },
+    {
+      "id": "heavy_filament-with-grams-grams-inside-title",
+      "family": "heavy_filament-with-grams-grams-inside-title",
+      "text": "With {grams} grams inside, {title} will outlive the desk it currently rests upon."
+    },
+    {
+      "id": "heavy_filament-title-swallowed-grams-grams-the-2",
+      "family": "heavy_filament-title-swallowed-grams-grams-the-2",
+      "text": "{title} swallowed {grams} grams; the filament delivery driver knows your name now."
+    },
+    {
+      "id": "heavy_filament-that-grams-gram-chunk-of",
+      "family": "heavy_filament-that-grams-gram-chunk-of",
+      "text": "That {grams} gram chunk of plastic called {title} could double as doorstop."
+    },
+    {
+      "id": "heavy_filament-title-burned-through-grams-grams",
+      "family": "heavy_filament-title-burned-through-grams-grams",
+      "text": "{title} burned through {grams} grams; the spool looks like an abandoned wheel."
+    },
+    {
+      "id": "heavy_filament-at-grams-grams-title-represents",
+      "family": "heavy_filament-at-grams-grams-title-represents",
+      "text": "At {grams} grams, {title} represents serious financial and emotional investment in plastic."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-10",
+      "family": "heavy-filament-sharp-v7-10",
+      "text": "The spool's retirement plan was accelerated by a particularly ambitious design."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-9",
+      "family": "heavy-filament-sharp-v7-9",
+      "text": "The object acquired mass faster than it acquired a convincing practical application."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-8",
+      "family": "heavy-filament-sharp-v7-8",
+      "text": "The filament reel entered a period of mourning previously reserved for empty wallets."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-7",
+      "family": "heavy-filament-sharp-v7-7",
+      "text": "{grams} grams is a generous contribution to the world's collection of things that need storage."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-6",
+      "family": "heavy-filament-sharp-v7-6",
+      "text": "The raw material bill for this experiment developed a personality of its own."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-5",
+      "family": "heavy-filament-sharp-v7-5",
+      "text": "The printer took a significant portion of a spool hostage in exchange for a finished project."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-4",
+      "family": "heavy-filament-sharp-v7-4",
+      "text": "The manufacturing department conducted a substantial transfer of wealth into the shape of an object."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-3",
+      "family": "heavy-filament-sharp-v7-3",
+      "text": "{title} consumed enough material to make the filament supplier consider a loyalty program."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-2",
+      "family": "heavy-filament-sharp-v7-2",
+      "text": "The spool suffered a loss substantial enough to qualify for a quarterly earnings announcement."
+    },
+    {
+      "id": "heavy-filament-sharp-v7-1",
+      "family": "heavy-filament-sharp-v7-1",
+      "text": "{grams} grams of plastic were reassigned from raw inventory to a single questionable asset."
+    }
+  ]
 }

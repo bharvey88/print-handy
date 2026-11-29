@@ -11,8 +11,9 @@ Each entry must have text, source (canonical URL or source work), license
 and family. Review the actual joke rights separately from the repository's
 software license. The tool trusts your review; it cannot establish copyright
 ownership. A keyword list (up to 12 explicit aliases or phrases) makes a
-joke title-only; omit it for a general joke. The existing one-sentence,
-20-word contract remains in force. Do not truncate a setup or punchline.
+joke title-only; omit it for a general joke. The one-sentence, 20-word contract remains the default. A literal entry with
+format=setup_punchline may contain two complete sentences within the existing
+framed 36-word/260-character budget. Keep both parts in text.
 
 From the repo root:
 
@@ -52,3 +53,31 @@ entries; ordinary cooldown and validation still apply. Aim for at least 60%
 sharp entries in the eventual reviewed external pack. The goal is dry,
 specific satire at the print's expense, not a status message with an adjective.
 The labels are editorial judgments, not an automatic humor classifier.
+
+
+## Topical packs and intensity
+
+Optional expires_on uses YYYY-MM-DD (UTC). An entry is eligible before that
+date; it is excluded on and after the date, even when the corpus stays cached.
+Previously delivered job keys replay their original line to preserve idempotence.
+Invalid dates are rejected; expired entries do not count toward import acceptance.
+Use expiry for genuinely time-sensitive references. No runtime news lookup.
+
+Set vision.roast_intensity to mild, sharp (default), or harsh. Mild excludes
+labelled harsh entries and prefers dad; sharp prefers sarcastic/harsh; harsh
+prefers harsh. Normal cooldown and status gates still apply. Unlabelled legacy
+lines remain eligible: this is a preference, not a content safety filter.
+Setup/punchline pairs are not given extra framing. The importer reports accepted
+counts by tone, category and source and a sharp-entry count.
+
+## Rights research
+
+Project Gutenberg identifies The Jest Book (https://www.gutenberg.org/ebooks/20352),
+Joe Miller's Jests (https://www.gutenberg.org/ebooks/43326), and The American Joe
+Miller (https://www.gutenberg.org/ebooks/43996) as public domain in the United
+States. These are acquisition candidates, not accepted entries: inspect each
+text, edition provenance, local rights and editorial suitability. Historic
+material often contains dated or discriminatory humor; exclude it.
+The humor-greats-public-domain dataset is labelled CC0 but individual source
+works still need verification. JokeAPI's MIT software license does not by itself
+establish rights in every joke. No third-party text is bundled in this phase.

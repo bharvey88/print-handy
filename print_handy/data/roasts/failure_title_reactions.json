@@ -512,6 +512,1264 @@
         "family": "failure-title-dice-3",
         "text": "The casino has returned the equipment before the first losing bet."
       }
+    ],
+    "bed gap": [
+      {
+        "id": "failure-title-bed-gap-phase2-1",
+        "family": "failure-title-bed-gap-phase2-1",
+        "text": "The first layer ghosted the bed before they even exchanged numbers."
+      },
+      {
+        "id": "failure-title-bed-gap-phase2-2",
+        "family": "failure-title-bed-gap-phase2-2",
+        "text": "Gravity got involved because the slicer refused to put anything in writing."
+      },
+      {
+        "id": "failure-title-bed-gap-phase2-3",
+        "family": "failure-title-bed-gap-phase2-3",
+        "text": "The print attempted a standing jump and discovered it had no legs."
+      }
+    ],
+    "prime tower": [
+      {
+        "id": "failure-title-prime-tower-phase2-1",
+        "family": "failure-title-prime-tower-phase2-1",
+        "text": "The waste management department became the disaster it was hired to prevent."
+      },
+      {
+        "id": "failure-title-prime-tower-phase2-2",
+        "family": "failure-title-prime-tower-phase2-2",
+        "text": "Even the printer's garbage needed a structural engineer and got an intern."
+      },
+      {
+        "id": "failure-title-prime-tower-phase2-3",
+        "family": "failure-title-prime-tower-phase2-3",
+        "text": "The tower fell before it could invoice the main model for rent."
+      }
+    ],
+    "nested assembly": [
+      {
+        "id": "failure-title-nested-assembly-phase2-1",
+        "family": "failure-title-nested-assembly-phase2-1",
+        "text": "Somewhere in the hierarchy a component resigned without telling the other components."
+      },
+      {
+        "id": "failure-title-nested-assembly-phase2-2",
+        "family": "failure-title-nested-assembly-phase2-2",
+        "text": "The assembly managed to break its own chain of command."
+      },
+      {
+        "id": "failure-title-nested-assembly-phase2-3",
+        "family": "failure-title-nested-assembly-phase2-3",
+        "text": "The parts held a committee meeting instead of forming a functional object."
+      }
+    ],
+    "color change": [
+      {
+        "id": "failure-title-color-change-phase2-1",
+        "family": "failure-title-color-change-phase2-1",
+        "text": "The palette changed faster than the printer could change its mind."
+      },
+      {
+        "id": "failure-title-color-change-phase2-2",
+        "family": "failure-title-color-change-phase2-2",
+        "text": "The colors reached a bipartisan agreement to remain in the purge bin."
+      },
+      {
+        "id": "failure-title-color-change-phase2-3",
+        "family": "failure-title-color-change-phase2-3",
+        "text": "The model got fired halfway through its costume change."
+      }
+    ],
+    "support clearance": [
+      {
+        "id": "failure-title-support-clearance-phase2-1",
+        "family": "failure-title-support-clearance-phase2-1",
+        "text": "The supports and model are now bound by a custody dispute nobody wanted."
+      },
+      {
+        "id": "failure-title-support-clearance-phase2-2",
+        "family": "failure-title-support-clearance-phase2-2",
+        "text": "The clearance gap was apparently specified by someone measuring with a horoscope."
+      },
+      {
+        "id": "failure-title-support-clearance-phase2-3",
+        "family": "failure-title-support-clearance-phase2-3",
+        "text": "The scaffolding quit and the overhang immediately discovered the unemployment rate."
+      }
+    ],
+    "negative z": [
+      {
+        "id": "failure-title-negative-z-phase2-1",
+        "family": "failure-title-negative-z-phase2-1",
+        "text": "The first layer filed for excavation permits instead of adhesion."
+      },
+      {
+        "id": "failure-title-negative-z-phase2-2",
+        "family": "failure-title-negative-z-phase2-2",
+        "text": "The printer cannot manufacture underground parking no matter how aggressively the slicer suggests it."
+      },
+      {
+        "id": "failure-title-negative-z-phase2-3",
+        "family": "failure-title-negative-z-phase2-3",
+        "text": "The model went below zero and took its career prospects with it."
+      }
+    ],
+    "disjoint islands": [
+      {
+        "id": "failure-title-disjoint-islands-phase2-1",
+        "family": "failure-title-disjoint-islands-phase2-1",
+        "text": "The islands declared independence from both the mainland and the laws of adhesion."
+      },
+      {
+        "id": "failure-title-disjoint-islands-phase2-2",
+        "family": "failure-title-disjoint-islands-phase2-2",
+        "text": "A tiny plastic archipelago became an international rescue operation."
+      },
+      {
+        "id": "failure-title-disjoint-islands-phase2-3",
+        "family": "failure-title-disjoint-islands-phase2-3",
+        "text": "The model was divided into territories and lost every border dispute."
+      }
+    ],
+    "bridge": [
+      {
+        "id": "failure-title-bridge-phase2-1",
+        "family": "failure-title-bridge-phase2-1",
+        "text": "The bridge solved congestion by eliminating the possibility of crossing."
+      },
+      {
+        "id": "failure-title-bridge-phase2-2",
+        "family": "failure-title-bridge-phase2-2",
+        "text": "A suspension bridge without suspension has a more honest name: debris."
+      },
+      {
+        "id": "failure-title-bridge-phase2-3",
+        "family": "failure-title-bridge-phase2-3",
+        "text": "The road crew poured plastic over the river and called it a day."
+      }
+    ],
+    "mac mini": [
+      {
+        "id": "failure-title-mac-mini-phase2-1",
+        "family": "failure-title-mac-mini-phase2-1",
+        "text": "The computer is now supported primarily by the concept of hope."
+      },
+      {
+        "id": "failure-title-mac-mini-phase2-2",
+        "family": "failure-title-mac-mini-phase2-2",
+        "text": "The rack failed before the Mac could become obsolete for a second time."
+      },
+      {
+        "id": "failure-title-mac-mini-phase2-3",
+        "family": "failure-title-mac-mini-phase2-3",
+        "text": "A decade of hardware longevity undone by a few millimeters of ambitious plastic."
+      }
+    ],
+    "raspberry pi": [
+      {
+        "id": "failure-title-raspberry-pi-phase2-1",
+        "family": "failure-title-raspberry-pi-phase2-1",
+        "text": "The Pi has been waiting for its case longer than it waited for a software update."
+      },
+      {
+        "id": "failure-title-raspberry-pi-phase2-2",
+        "family": "failure-title-raspberry-pi-phase2-2",
+        "text": "The single board computer survived a worldwide shortage only to be defeated by its housing."
+      },
+      {
+        "id": "failure-title-raspberry-pi-phase2-3",
+        "family": "failure-title-raspberry-pi-phase2-3",
+        "text": "The enclosure failed its entrance exam for a computer the size of a sandwich."
+      }
+    ],
+    "temperature tower": [
+      {
+        "id": "failure-title-temperature-tower-phase2-1",
+        "family": "failure-title-temperature-tower-phase2-1",
+        "text": "The thermometer testified against every floor of the building."
+      },
+      {
+        "id": "failure-title-temperature-tower-phase2-2",
+        "family": "failure-title-temperature-tower-phase2-2",
+        "text": "The tower collected experimental evidence that the experiment was a mistake."
+      },
+      {
+        "id": "failure-title-temperature-tower-phase2-3",
+        "family": "failure-title-temperature-tower-phase2-3",
+        "text": "The calibration results are in and the independent variable is regret."
+      }
+    ],
+    "torture toaster": [
+      {
+        "id": "failure-title-torture-toaster-phase2-1",
+        "family": "failure-title-torture-toaster-phase2-1",
+        "text": "The toaster performed the torture on its own manufacturing equipment."
+      },
+      {
+        "id": "failure-title-torture-toaster-phase2-2",
+        "family": "failure-title-torture-toaster-phase2-2",
+        "text": "Breakfast has been postponed pending an investigation by the structural failure department."
+      },
+      {
+        "id": "failure-title-torture-toaster-phase2-3",
+        "family": "failure-title-torture-toaster-phase2-3",
+        "text": "The lever and the spring have agreed to remain legally separated."
+      }
+    ],
+    "cali cat": [
+      {
+        "id": "failure-title-cali-cat-phase2-1",
+        "family": "failure-title-cali-cat-phase2-1",
+        "text": "Schrodinger's cat is now simultaneously a calibration failure and a cleanup assignment."
+      },
+      {
+        "id": "failure-title-cali-cat-phase2-2",
+        "family": "failure-title-cali-cat-phase2-2",
+        "text": "The cat landed on none of its feet and all of its supports."
+      },
+      {
+        "id": "failure-title-cali-cat-phase2-3",
+        "family": "failure-title-cali-cat-phase2-3",
+        "text": "The calibration animal used its first life before the tail was finished."
+      }
+    ],
+    "sorting hat": [
+      {
+        "id": "failure-title-sorting-hat-phase2-1",
+        "family": "failure-title-sorting-hat-phase2-1",
+        "text": "The hat assigned the print to House Wastebasket before the ceremony began."
+      },
+      {
+        "id": "failure-title-sorting-hat-phase2-2",
+        "family": "failure-title-sorting-hat-phase2-2",
+        "text": "Hogwarts has declined to issue a diploma in polymer adhesion."
+      },
+      {
+        "id": "failure-title-sorting-hat-phase2-3",
+        "family": "failure-title-sorting-hat-phase2-3",
+        "text": "The hat refused to sort anything until the printer learned basic levitation."
+      }
+    ],
+    "dummy 13": [
+      {
+        "id": "failure-title-dummy-13-phase2-1",
+        "family": "failure-title-dummy-13-phase2-1",
+        "text": "The action figure now specializes in inaction."
+      },
+      {
+        "id": "failure-title-dummy-13-phase2-2",
+        "family": "failure-title-dummy-13-phase2-2",
+        "text": "The joints failed a physical fitness test designed for objects with no muscles."
+      },
+      {
+        "id": "failure-title-dummy-13-phase2-3",
+        "family": "failure-title-dummy-13-phase2-3",
+        "text": "The assembly instructions have become a missing persons report for several limbs."
+      }
+    ],
+    "pegboard": [
+      {
+        "id": "failure-title-pegboard-sharp-v7-1",
+        "family": "failure-title-pegboard-sharp-v7-1",
+        "text": "The wall has declined to accept responsibility for this distribution of holes."
+      },
+      {
+        "id": "failure-title-pegboard-sharp-v7-2",
+        "family": "failure-title-pegboard-sharp-v7-2",
+        "text": "The tools will continue living wherever they fell until this situation improves."
+      },
+      {
+        "id": "failure-title-pegboard-sharp-v7-3",
+        "family": "failure-title-pegboard-sharp-v7-3",
+        "text": "The pegboard discovered a new way to let everyone down."
+      }
+    ],
+    "multiboard": [
+      {
+        "id": "failure-title-multiboard-sharp-v7-1",
+        "family": "failure-title-multiboard-sharp-v7-1",
+        "text": "The modular storage system has achieved maximum modularity by separating into unrelated debris."
+      },
+      {
+        "id": "failure-title-multiboard-sharp-v7-2",
+        "family": "failure-title-multiboard-sharp-v7-2",
+        "text": "The wall organization project is now an organization problem on the floor."
+      },
+      {
+        "id": "failure-title-multiboard-sharp-v7-3",
+        "family": "failure-title-multiboard-sharp-v7-3",
+        "text": "The interlocking panels are maintaining diplomatic relations through a third party."
+      }
+    ],
+    "skadis": [
+      {
+        "id": "failure-title-skadis-sharp-v7-1",
+        "family": "failure-title-skadis-sharp-v7-1",
+        "text": "Even the illustrated furniture instructions would need legal disclaimers."
+      },
+      {
+        "id": "failure-title-skadis-sharp-v7-2",
+        "family": "failure-title-skadis-sharp-v7-2",
+        "text": "The pegboard accessory took Swedish minimalism all the way to zero functionality."
+      },
+      {
+        "id": "failure-title-skadis-sharp-v7-3",
+        "family": "failure-title-skadis-sharp-v7-3",
+        "text": "The Allen key has excused itself from the investigation."
+      }
+    ],
+    "spool": [
+      {
+        "id": "failure-title-spool-sharp-v7-1",
+        "family": "failure-title-spool-sharp-v7-1",
+        "text": "The reel turned into a loose interpretation of a circle."
+      },
+      {
+        "id": "failure-title-spool-sharp-v7-2",
+        "family": "failure-title-spool-sharp-v7-2",
+        "text": "The filament escaped its containment facility and is demanding representation."
+      },
+      {
+        "id": "failure-title-spool-sharp-v7-3",
+        "family": "failure-title-spool-sharp-v7-3",
+        "text": "The winding mechanism suffered a breakdown in labor relations."
+      }
+    ],
+    "drybox": [
+      {
+        "id": "failure-title-drybox-sharp-v7-1",
+        "family": "failure-title-drybox-sharp-v7-1",
+        "text": "The humidity sensor is being asked to testify against the enclosure."
+      },
+      {
+        "id": "failure-title-drybox-sharp-v7-2",
+        "family": "failure-title-drybox-sharp-v7-2",
+        "text": "The box failed its audition for a job that consists of excluding air."
+      },
+      {
+        "id": "failure-title-drybox-sharp-v7-3",
+        "family": "failure-title-drybox-sharp-v7-3",
+        "text": "The desiccant now has to carry the entire department."
+      }
+    ],
+    "fidget": [
+      {
+        "id": "failure-title-fidget-sharp-v7-1",
+        "family": "failure-title-fidget-sharp-v7-1",
+        "text": "The toy relieved anxiety by transferring it directly to the printer."
+      },
+      {
+        "id": "failure-title-fidget-sharp-v7-2",
+        "family": "failure-title-fidget-sharp-v7-2",
+        "text": "The moving parts are observing a moment of silence for their tolerances."
+      },
+      {
+        "id": "failure-title-fidget-sharp-v7-3",
+        "family": "failure-title-fidget-sharp-v7-3",
+        "text": "The mechanism fidgets exclusively when dropped into the trash."
+      }
+    ],
+    "keychain": [
+      {
+        "id": "failure-title-keychain-sharp-v7-1",
+        "family": "failure-title-keychain-sharp-v7-1",
+        "text": "The keys are relieved they were not legally attached to the project yet."
+      },
+      {
+        "id": "failure-title-keychain-sharp-v7-2",
+        "family": "failure-title-keychain-sharp-v7-2",
+        "text": "The souvenir failed before there was anything worth remembering."
+      },
+      {
+        "id": "failure-title-keychain-sharp-v7-3",
+        "family": "failure-title-keychain-sharp-v7-3",
+        "text": "The tiny hole became an entrance to a much larger engineering dispute."
+      }
+    ],
+    "latch": [
+      {
+        "id": "failure-title-latch-sharp-v7-1",
+        "family": "failure-title-latch-sharp-v7-1",
+        "text": "The closure mechanism has chosen an open relationship."
+      },
+      {
+        "id": "failure-title-latch-sharp-v7-2",
+        "family": "failure-title-latch-sharp-v7-2",
+        "text": "The cabinet was promised security and received an abstract sculpture."
+      },
+      {
+        "id": "failure-title-latch-sharp-v7-3",
+        "family": "failure-title-latch-sharp-v7-3",
+        "text": "The door remains an unsupervised minor."
+      }
+    ],
+    "drawer": [
+      {
+        "id": "failure-title-drawer-sharp-v7-1",
+        "family": "failure-title-drawer-sharp-v7-1",
+        "text": "The drawer became a storage solution exclusively for disappointment."
+      },
+      {
+        "id": "failure-title-drawer-sharp-v7-2",
+        "family": "failure-title-drawer-sharp-v7-2",
+        "text": "The runner left the track without qualifying for the Olympics."
+      },
+      {
+        "id": "failure-title-drawer-sharp-v7-3",
+        "family": "failure-title-drawer-sharp-v7-3",
+        "text": "The cabinet and drawer are incompatible according to both the caliper and couples counseling."
+      }
+    ],
+    "lithophane": [
+      {
+        "id": "failure-title-lithophane-sharp-v7-1",
+        "family": "failure-title-lithophane-sharp-v7-1",
+        "text": "The image will be visible only under the harsh lighting of an incident report."
+      },
+      {
+        "id": "failure-title-lithophane-sharp-v7-2",
+        "family": "failure-title-lithophane-sharp-v7-2",
+        "text": "The picture achieved negative exposure by disappearing from the print."
+      },
+      {
+        "id": "failure-title-lithophane-sharp-v7-3",
+        "family": "failure-title-lithophane-sharp-v7-3",
+        "text": "The lamp has nothing to illuminate except the reason this was a bad idea."
+      }
+    ],
+    "hueforge": [
+      {
+        "id": "failure-title-hueforge-sharp-v7-1",
+        "family": "failure-title-hueforge-sharp-v7-1",
+        "text": "The color layers submitted individual interpretations of the same painting."
+      },
+      {
+        "id": "failure-title-hueforge-sharp-v7-2",
+        "family": "failure-title-hueforge-sharp-v7-2",
+        "text": "The gallery has offered to exhibit the purge waste instead."
+      },
+      {
+        "id": "failure-title-hueforge-sharp-v7-3",
+        "family": "failure-title-hueforge-sharp-v7-3",
+        "text": "The portrait looks like the subject was identified by a witness with a grudge."
+      }
+    ],
+    "voronoi": [
+      {
+        "id": "failure-title-voronoi-sharp-v7-1",
+        "family": "failure-title-voronoi-sharp-v7-1",
+        "text": "The pattern has more open space than a committee charged with filling vacancies."
+      },
+      {
+        "id": "failure-title-voronoi-sharp-v7-2",
+        "family": "failure-title-voronoi-sharp-v7-2",
+        "text": "The geometry was supposed to contain holes rather than become one."
+      },
+      {
+        "id": "failure-title-voronoi-sharp-v7-3",
+        "family": "failure-title-voronoi-sharp-v7-3",
+        "text": "The cells lost their borders and the census bureau gave up."
+      }
+    ],
+    "axolotl": [
+      {
+        "id": "failure-title-axolotl-sharp-v7-1",
+        "family": "failure-title-axolotl-sharp-v7-1",
+        "text": "The salamander is renowned for regenerating limbs but this is asking a lot."
+      },
+      {
+        "id": "failure-title-axolotl-sharp-v7-2",
+        "family": "failure-title-axolotl-sharp-v7-2",
+        "text": "The animal failed to evolve past the slicer preview."
+      },
+      {
+        "id": "failure-title-axolotl-sharp-v7-3",
+        "family": "failure-title-axolotl-sharp-v7-3",
+        "text": "The gills have resigned from aquatic service."
+      }
+    ],
+    "articulated dragon": [
+      {
+        "id": "failure-title-articulated-dragon-sharp-v7-1",
+        "family": "failure-title-articulated-dragon-sharp-v7-1",
+        "text": "The beast cannot breathe fire because its neck never passed mechanical inspection."
+      },
+      {
+        "id": "failure-title-articulated-dragon-sharp-v7-2",
+        "family": "failure-title-articulated-dragon-sharp-v7-2",
+        "text": "The joints declared independence from the dragon and each other."
+      },
+      {
+        "id": "failure-title-articulated-dragon-sharp-v7-3",
+        "family": "failure-title-articulated-dragon-sharp-v7-3",
+        "text": "The knight can take the afternoon off because the dragon disassembled itself."
+      }
+    ],
+    "elf on the shelf": [
+      {
+        "id": "failure-title-elf-on-the-shelf-sharp-v7-1",
+        "family": "failure-title-elf-on-the-shelf-sharp-v7-1",
+        "text": "The elf has been removed from surveillance duty after a catastrophic wardrobe malfunction."
+      },
+      {
+        "id": "failure-title-elf-on-the-shelf-sharp-v7-2",
+        "family": "failure-title-elf-on-the-shelf-sharp-v7-2",
+        "text": "Santa's intelligence service lost an operative to inadequate supports."
+      },
+      {
+        "id": "failure-title-elf-on-the-shelf-sharp-v7-3",
+        "family": "failure-title-elf-on-the-shelf-sharp-v7-3",
+        "text": "The shelf requested a replacement employee with an intact torso."
+      }
+    ],
+    "dumpling": [
+      {
+        "id": "failure-title-dumpling-sharp-v7-1",
+        "family": "failure-title-dumpling-sharp-v7-1",
+        "text": "The dumpling burst without the courtesy of containing a filling."
+      },
+      {
+        "id": "failure-title-dumpling-sharp-v7-2",
+        "family": "failure-title-dumpling-sharp-v7-2",
+        "text": "The kitchen decided to label the result experimental packaging."
+      },
+      {
+        "id": "failure-title-dumpling-sharp-v7-3",
+        "family": "failure-title-dumpling-sharp-v7-3",
+        "text": "The steamer would refuse to accept custody of this unfortunate parcel."
+      }
+    ],
+    "seat belt clip": [
+      {
+        "id": "failure-title-seat-belt-clip-sharp-v7-1",
+        "family": "failure-title-seat-belt-clip-sharp-v7-1",
+        "text": "The clip failed to maintain a meaningful connection with its own geometry."
+      },
+      {
+        "id": "failure-title-seat-belt-clip-sharp-v7-2",
+        "family": "failure-title-seat-belt-clip-sharp-v7-2",
+        "text": "The little fastening mechanism became a demonstration of leverage."
+      },
+      {
+        "id": "failure-title-seat-belt-clip-sharp-v7-3",
+        "family": "failure-title-seat-belt-clip-sharp-v7-3",
+        "text": "The plastic substitute has been retired before it could be evaluated."
+      }
+    ],
+    "caliper": [
+      {
+        "id": "failure-title-caliper-sharp-v7-1",
+        "family": "failure-title-caliper-sharp-v7-1",
+        "text": "The measuring tool is now the only object whose error cannot be measured with itself."
+      },
+      {
+        "id": "failure-title-caliper-sharp-v7-2",
+        "family": "failure-title-caliper-sharp-v7-2",
+        "text": "The jaws entered arbitration over a disagreement about millimeters."
+      },
+      {
+        "id": "failure-title-caliper-sharp-v7-3",
+        "family": "failure-title-caliper-sharp-v7-3",
+        "text": "The instrument failed to meet a tolerance it was supposed to enforce."
+      }
+    ],
+    "rubber duck": [
+      {
+        "id": "failure-title-rubber-duck-sharp-v7-1",
+        "family": "failure-title-rubber-duck-sharp-v7-1",
+        "text": "The duck failed to demonstrate basic duck shaped behavior."
+      },
+      {
+        "id": "failure-title-rubber-duck-sharp-v7-2",
+        "family": "failure-title-rubber-duck-sharp-v7-2",
+        "text": "The bathtub postponed its naval exercises indefinitely."
+      },
+      {
+        "id": "failure-title-rubber-duck-sharp-v7-3",
+        "family": "failure-title-rubber-duck-sharp-v7-3",
+        "text": "The beak and body are now separate witnesses to the same incident."
+      }
+    ],
+    "pickleball": [
+      {
+        "id": "failure-title-pickleball-sharp-v7-1",
+        "family": "failure-title-pickleball-sharp-v7-1",
+        "text": "The game was postponed due to the equipment losing an argument with gravity."
+      },
+      {
+        "id": "failure-title-pickleball-sharp-v7-2",
+        "family": "failure-title-pickleball-sharp-v7-2",
+        "text": "The pickleball accessory was disqualified before the first serve."
+      },
+      {
+        "id": "failure-title-pickleball-sharp-v7-3",
+        "family": "failure-title-pickleball-sharp-v7-3",
+        "text": "The referee awarded a point to the wastebasket."
+      }
+    ],
+    "cassette": [
+      {
+        "id": "failure-title-cassette-sharp-v7-1",
+        "family": "failure-title-cassette-sharp-v7-1",
+        "text": "The cassette failed before it could give anyone a reason to find a pencil."
+      },
+      {
+        "id": "failure-title-cassette-sharp-v7-2",
+        "family": "failure-title-cassette-sharp-v7-2",
+        "text": "The tape shell has been promoted from obsolete technology to unrecoverable artifact."
+      },
+      {
+        "id": "failure-title-cassette-sharp-v7-3",
+        "family": "failure-title-cassette-sharp-v7-3",
+        "text": "The recording industry declined to issue a reissue of the debris."
+      }
+    ],
+    "floppy disk": [
+      {
+        "id": "failure-title-floppy-disk-sharp-v7-1",
+        "family": "failure-title-floppy-disk-sharp-v7-1",
+        "text": "The disk reported a bad sector covering the entire object."
+      },
+      {
+        "id": "failure-title-floppy-disk-sharp-v7-2",
+        "family": "failure-title-floppy-disk-sharp-v7-2",
+        "text": "The storage medium achieved a capacity of exactly zero usable bytes."
+      },
+      {
+        "id": "failure-title-floppy-disk-sharp-v7-3",
+        "family": "failure-title-floppy-disk-sharp-v7-3",
+        "text": "The drive rejected the evidence before anybody attempted to install Windows."
+      }
+    ],
+    "coffee scoop": [
+      {
+        "id": "failure-title-coffee-scoop-sharp-v7-1",
+        "family": "failure-title-coffee-scoop-sharp-v7-1",
+        "text": "The scoop was disqualified from handling the only substance keeping this operation awake."
+      },
+      {
+        "id": "failure-title-coffee-scoop-sharp-v7-2",
+        "family": "failure-title-coffee-scoop-sharp-v7-2",
+        "text": "The coffee grounds requested a more competent transportation system."
+      },
+      {
+        "id": "failure-title-coffee-scoop-sharp-v7-3",
+        "family": "failure-title-coffee-scoop-sharp-v7-3",
+        "text": "The measuring cup failed its trial before a single bean could be called as a witness."
+      }
+    ],
+    "nespresso": [
+      {
+        "id": "failure-title-nespresso-sharp-v7-1",
+        "family": "failure-title-nespresso-sharp-v7-1",
+        "text": "The coffee capsule storage joined the recycling pile ahead of the capsules."
+      },
+      {
+        "id": "failure-title-nespresso-sharp-v7-2",
+        "family": "failure-title-nespresso-sharp-v7-2",
+        "text": "The espresso machine refused to recognize its plastic dependent."
+      },
+      {
+        "id": "failure-title-nespresso-sharp-v7-3",
+        "family": "failure-title-nespresso-sharp-v7-3",
+        "text": "The morning routine now includes a small architectural demolition."
+      }
+    ],
+    "ethernet": [
+      {
+        "id": "failure-title-ethernet-sharp-v7-1",
+        "family": "failure-title-ethernet-sharp-v7-1",
+        "text": "The network topology has been reduced to an isolated node in the scrap bin."
+      },
+      {
+        "id": "failure-title-ethernet-sharp-v7-2",
+        "family": "failure-title-ethernet-sharp-v7-2",
+        "text": "The cable holder dropped packets in a much more literal sense than intended."
+      },
+      {
+        "id": "failure-title-ethernet-sharp-v7-3",
+        "family": "failure-title-ethernet-sharp-v7-3",
+        "text": "The switch is waiting for a mounting solution with better uptime."
+      }
+    ],
+    "server rack": [
+      {
+        "id": "failure-title-server-rack-sharp-v7-1",
+        "family": "failure-title-server-rack-sharp-v7-1",
+        "text": "The rack failed its service level agreement before the equipment could be installed."
+      },
+      {
+        "id": "failure-title-server-rack-sharp-v7-2",
+        "family": "failure-title-server-rack-sharp-v7-2",
+        "text": "The server hardware is enjoying higher availability than its mounting apparatus."
+      },
+      {
+        "id": "failure-title-server-rack-sharp-v7-3",
+        "family": "failure-title-server-rack-sharp-v7-3",
+        "text": "Disaster recovery has been downgraded to finding a different bracket."
+      }
+    ],
+    "hard drive": [
+      {
+        "id": "failure-title-hard-drive-sharp-v7-1",
+        "family": "failure-title-hard-drive-sharp-v7-1",
+        "text": "The mount returned an unrecoverable mechanical error before the drive even spun up."
+      },
+      {
+        "id": "failure-title-hard-drive-sharp-v7-2",
+        "family": "failure-title-hard-drive-sharp-v7-2",
+        "text": "The disk's backup strategy has been reduced to not putting it in this thing."
+      },
+      {
+        "id": "failure-title-hard-drive-sharp-v7-3",
+        "family": "failure-title-hard-drive-sharp-v7-3",
+        "text": "The enclosure failed its mechanical health check and the drive requested safe removal."
+      }
+    ],
+    "gpu": [
+      {
+        "id": "failure-title-gpu-sharp-v7-1",
+        "family": "failure-title-gpu-sharp-v7-1",
+        "text": "The graphics card has better thermal management than its structural support."
+      },
+      {
+        "id": "failure-title-gpu-sharp-v7-2",
+        "family": "failure-title-gpu-sharp-v7-2",
+        "text": "The bracket returned an error before the driver could claim responsibility."
+      },
+      {
+        "id": "failure-title-gpu-sharp-v7-3",
+        "family": "failure-title-gpu-sharp-v7-3",
+        "text": "The hardware has been advised not to accelerate anything until it has a floor."
+      }
+    ],
+    "worm gear": [
+      {
+        "id": "failure-title-worm-gear-sharp-v7-1",
+        "family": "failure-title-worm-gear-sharp-v7-1",
+        "text": "The worm is turning in the proverbial grave of the gearbox."
+      },
+      {
+        "id": "failure-title-worm-gear-sharp-v7-2",
+        "family": "failure-title-worm-gear-sharp-v7-2",
+        "text": "The transmission transmitted its resignation to the motor."
+      },
+      {
+        "id": "failure-title-worm-gear-sharp-v7-3",
+        "family": "failure-title-worm-gear-sharp-v7-3",
+        "text": "The mechanism encountered resistance from a coworker named Friction."
+      }
+    ],
+    "planetary gear": [
+      {
+        "id": "failure-title-planetary-gear-sharp-v7-1",
+        "family": "failure-title-planetary-gear-sharp-v7-1",
+        "text": "The planets departed their prescribed orbits and the sun is seeking legal advice."
+      },
+      {
+        "id": "failure-title-planetary-gear-sharp-v7-2",
+        "family": "failure-title-planetary-gear-sharp-v7-2",
+        "text": "The gearbox became an astronomy lesson about gravitational collapse."
+      },
+      {
+        "id": "failure-title-planetary-gear-sharp-v7-3",
+        "family": "failure-title-planetary-gear-sharp-v7-3",
+        "text": "The ring gear is no longer accepting satellites."
+      }
+    ],
+    "rubik cube": [
+      {
+        "id": "failure-title-rubik-cube-sharp-v7-1",
+        "family": "failure-title-rubik-cube-sharp-v7-1",
+        "text": "The puzzle solved itself by becoming a collection of individual pieces."
+      },
+      {
+        "id": "failure-title-rubik-cube-sharp-v7-2",
+        "family": "failure-title-rubik-cube-sharp-v7-2",
+        "text": "The cube has been shuffled beyond the jurisdiction of mathematics."
+      },
+      {
+        "id": "failure-title-rubik-cube-sharp-v7-3",
+        "family": "failure-title-rubik-cube-sharp-v7-3",
+        "text": "The corner pieces declined to participate in the group project."
+      }
+    ],
+    "chess": [
+      {
+        "id": "failure-title-chess-sharp-v7-1",
+        "family": "failure-title-chess-sharp-v7-1",
+        "text": "The king was checkmated by a nozzle before the opening move."
+      },
+      {
+        "id": "failure-title-chess-sharp-v7-2",
+        "family": "failure-title-chess-sharp-v7-2",
+        "text": "The pieces surrendered without negotiating favorable terms."
+      },
+      {
+        "id": "failure-title-chess-sharp-v7-3",
+        "family": "failure-title-chess-sharp-v7-3",
+        "text": "The rook attempted castling while the bed adhesion was under attack."
+      }
+    ],
+    "checkers": [
+      {
+        "id": "failure-title-checkers-sharp-v7-1",
+        "family": "failure-title-checkers-sharp-v7-1",
+        "text": "The pieces were removed from the board before the game could begin."
+      },
+      {
+        "id": "failure-title-checkers-sharp-v7-2",
+        "family": "failure-title-checkers-sharp-v7-2",
+        "text": "The kinging ceremony was canceled because the discs refused to remain discs."
+      },
+      {
+        "id": "failure-title-checkers-sharp-v7-3",
+        "family": "failure-title-checkers-sharp-v7-3",
+        "text": "The opposition won by default when the printing department forfeited."
+      }
+    ],
+    "meeple": [
+      {
+        "id": "failure-title-meeple-sharp-v7-1",
+        "family": "failure-title-meeple-sharp-v7-1",
+        "text": "The board game experienced a workforce shortage before setup."
+      },
+      {
+        "id": "failure-title-meeple-sharp-v7-2",
+        "family": "failure-title-meeple-sharp-v7-2",
+        "text": "The worker placement mechanic became a worker disposal mechanic."
+      },
+      {
+        "id": "failure-title-meeple-sharp-v7-3",
+        "family": "failure-title-meeple-sharp-v7-3",
+        "text": "The figure resigned from the tabletop before receiving its first assignment."
+      }
+    ],
+    "miniature": [
+      {
+        "id": "failure-title-miniature-sharp-v7-1",
+        "family": "failure-title-miniature-sharp-v7-1",
+        "text": "The battlefield suffered casualties before the paint was even opened."
+      },
+      {
+        "id": "failure-title-miniature-sharp-v7-2",
+        "family": "failure-title-miniature-sharp-v7-2",
+        "text": "The tiny army was defeated by manufacturing logistics."
+      },
+      {
+        "id": "failure-title-miniature-sharp-v7-3",
+        "family": "failure-title-miniature-sharp-v7-3",
+        "text": "The figure failed its audition for a role requiring it to stand on a coin."
+      }
+    ],
+    "terrain": [
+      {
+        "id": "failure-title-terrain-sharp-v7-1",
+        "family": "failure-title-terrain-sharp-v7-1",
+        "text": "The battlefield was devastated by the landscaping contractor instead of the enemy."
+      },
+      {
+        "id": "failure-title-terrain-sharp-v7-2",
+        "family": "failure-title-terrain-sharp-v7-2",
+        "text": "The mountain range experienced geological events inconsistent with its print schedule."
+      },
+      {
+        "id": "failure-title-terrain-sharp-v7-3",
+        "family": "failure-title-terrain-sharp-v7-3",
+        "text": "The tabletop continent entered a period of unusually rapid tectonic decline."
+      }
+    ],
+    "dragon egg": [
+      {
+        "id": "failure-title-dragon-egg-sharp-v7-1",
+        "family": "failure-title-dragon-egg-sharp-v7-1",
+        "text": "The egg cracked without producing anything eligible for a birth certificate."
+      },
+      {
+        "id": "failure-title-dragon-egg-sharp-v7-2",
+        "family": "failure-title-dragon-egg-sharp-v7-2",
+        "text": "The dragon has been informed its incubation chamber is now a cleanup operation."
+      },
+      {
+        "id": "failure-title-dragon-egg-sharp-v7-3",
+        "family": "failure-title-dragon-egg-sharp-v7-3",
+        "text": "The hatchling failed to clear the first round of evolutionary funding."
+      }
+    ],
+    "mario": [
+      {
+        "id": "failure-title-mario-sharp-v7-1",
+        "family": "failure-title-mario-sharp-v7-1",
+        "text": "Mario encountered a pipe that leads directly to the scrap bin."
+      },
+      {
+        "id": "failure-title-mario-sharp-v7-2",
+        "family": "failure-title-mario-sharp-v7-2",
+        "text": "The princess is waiting in another print job."
+      },
+      {
+        "id": "failure-title-mario-sharp-v7-3",
+        "family": "failure-title-mario-sharp-v7-3",
+        "text": "The plumber lost a life before reaching the first platform."
+      }
+    ],
+    "zelda": [
+      {
+        "id": "failure-title-zelda-sharp-v7-1",
+        "family": "failure-title-zelda-sharp-v7-1",
+        "text": "The dungeon chest contained a manufacturing incident rather than a reward."
+      },
+      {
+        "id": "failure-title-zelda-sharp-v7-2",
+        "family": "failure-title-zelda-sharp-v7-2",
+        "text": "The hero ran out of hearts during the first layer."
+      },
+      {
+        "id": "failure-title-zelda-sharp-v7-3",
+        "family": "failure-title-zelda-sharp-v7-3",
+        "text": "The artifact has been cursed by an ordinary mechanical tolerance."
+      }
+    ],
+    "pokemon": [
+      {
+        "id": "failure-title-pokemon-sharp-v7-1",
+        "family": "failure-title-pokemon-sharp-v7-1",
+        "text": "The creature escaped manufacturing and cannot be caught by throwing more filament."
+      },
+      {
+        "id": "failure-title-pokemon-sharp-v7-2",
+        "family": "failure-title-pokemon-sharp-v7-2",
+        "text": "The professor classified the remains as an undiscovered type of waste."
+      },
+      {
+        "id": "failure-title-pokemon-sharp-v7-3",
+        "family": "failure-title-pokemon-sharp-v7-3",
+        "text": "The battle ended when the monster failed to evolve into a solid object."
+      }
+    ],
+    "pikachu": [
+      {
+        "id": "failure-title-pikachu-sharp-v7-1",
+        "family": "failure-title-pikachu-sharp-v7-1",
+        "text": "The electric mouse short circuited at the conceptual level."
+      },
+      {
+        "id": "failure-title-pikachu-sharp-v7-2",
+        "family": "failure-title-pikachu-sharp-v7-2",
+        "text": "The trainer recalled the creature to its recycling container."
+      },
+      {
+        "id": "failure-title-pikachu-sharp-v7-3",
+        "family": "failure-title-pikachu-sharp-v7-3",
+        "text": "The mouse lost its tail before the battle required an attack."
+      }
+    ],
+    "minecraft": [
+      {
+        "id": "failure-title-minecraft-sharp-v7-1",
+        "family": "failure-title-minecraft-sharp-v7-1",
+        "text": "The printer discovered a new biome composed entirely of polymer rubble."
+      },
+      {
+        "id": "failure-title-minecraft-sharp-v7-2",
+        "family": "failure-title-minecraft-sharp-v7-2",
+        "text": "The structure disappeared faster than a wooden house beside a lava pool."
+      },
+      {
+        "id": "failure-title-minecraft-sharp-v7-3",
+        "family": "failure-title-minecraft-sharp-v7-3",
+        "text": "The crafting recipe appears to have omitted basic structural integrity."
+      }
+    ],
+    "portal": [
+      {
+        "id": "failure-title-portal-sharp-v7-1",
+        "family": "failure-title-portal-sharp-v7-1",
+        "text": "The test subject failed a puzzle involving the ability to remain attached to the floor."
+      },
+      {
+        "id": "failure-title-portal-sharp-v7-2",
+        "family": "failure-title-portal-sharp-v7-2",
+        "text": "The portal opened between the build plate and a trash can."
+      },
+      {
+        "id": "failure-title-portal-sharp-v7-3",
+        "family": "failure-title-portal-sharp-v7-3",
+        "text": "The laboratory filed the result under experiments whose control group was furniture."
+      }
+    ],
+    "star wars": [
+      {
+        "id": "failure-title-star-wars-sharp-v7-1",
+        "family": "failure-title-star-wars-sharp-v7-1",
+        "text": "The manufacturing facility experienced a disturbance in its adhesion settings."
+      },
+      {
+        "id": "failure-title-star-wars-sharp-v7-2",
+        "family": "failure-title-star-wars-sharp-v7-2",
+        "text": "The model was reassigned from the fleet to the asteroid field."
+      },
+      {
+        "id": "failure-title-star-wars-sharp-v7-3",
+        "family": "failure-title-star-wars-sharp-v7-3",
+        "text": "The opening crawl will need to explain why half the cast is missing."
+      }
+    ],
+    "millennium falcon": [
+      {
+        "id": "failure-title-millennium-falcon-sharp-v7-1",
+        "family": "failure-title-millennium-falcon-sharp-v7-1",
+        "text": "The hyperdrive was eliminated as a suspect because the ship never left the plate."
+      },
+      {
+        "id": "failure-title-millennium-falcon-sharp-v7-2",
+        "family": "failure-title-millennium-falcon-sharp-v7-2",
+        "text": "The smuggling operation was intercepted by a layer shift."
+      },
+      {
+        "id": "failure-title-millennium-falcon-sharp-v7-3",
+        "family": "failure-title-millennium-falcon-sharp-v7-3",
+        "text": "The Falcon's maintenance crew recommended abandoning the hangar."
+      }
+    ],
+    "death star": [
+      {
+        "id": "failure-title-death-star-sharp-v7-1",
+        "family": "failure-title-death-star-sharp-v7-1",
+        "text": "The station's latest vulnerability was approximately one layer wide."
+      },
+      {
+        "id": "failure-title-death-star-sharp-v7-2",
+        "family": "failure-title-death-star-sharp-v7-2",
+        "text": "The rebels were not required because the printer handled the demolition."
+      },
+      {
+        "id": "failure-title-death-star-sharp-v7-3",
+        "family": "failure-title-death-star-sharp-v7-3",
+        "text": "The contractor submitted an invoice for an incomplete celestial body."
+      }
+    ],
+    "stormtrooper": [
+      {
+        "id": "failure-title-stormtrooper-sharp-v7-1",
+        "family": "failure-title-stormtrooper-sharp-v7-1",
+        "text": "The trooper missed the build plate at point blank range."
+      },
+      {
+        "id": "failure-title-stormtrooper-sharp-v7-2",
+        "family": "failure-title-stormtrooper-sharp-v7-2",
+        "text": "The armor suffered a direct hit from its own manufacturing process."
+      },
+      {
+        "id": "failure-title-stormtrooper-sharp-v7-3",
+        "family": "failure-title-stormtrooper-sharp-v7-3",
+        "text": "The Imperial recruitment office accepted that the helmet will arrive without a soldier."
+      }
+    ],
+    "mandalorian": [
+      {
+        "id": "failure-title-mandalorian-sharp-v7-1",
+        "family": "failure-title-mandalorian-sharp-v7-1",
+        "text": "The helmet was removed from duty pending a structural audit."
+      },
+      {
+        "id": "failure-title-mandalorian-sharp-v7-2",
+        "family": "failure-title-mandalorian-sharp-v7-2",
+        "text": "The bounty hunter failed to capture a particularly stationary build surface."
+      },
+      {
+        "id": "failure-title-mandalorian-sharp-v7-3",
+        "family": "failure-title-mandalorian-sharp-v7-3",
+        "text": "The armor was defeated by manufacturing rather than a rival clan."
+      }
+    ],
+    "iron man": [
+      {
+        "id": "failure-title-iron-man-sharp-v7-1",
+        "family": "failure-title-iron-man-sharp-v7-1",
+        "text": "The suit lost its funding before the arc reactor became relevant."
+      },
+      {
+        "id": "failure-title-iron-man-sharp-v7-2",
+        "family": "failure-title-iron-man-sharp-v7-2",
+        "text": "The armor was defeated by a problem a roll of duct tape could have identified."
+      },
+      {
+        "id": "failure-title-iron-man-sharp-v7-3",
+        "family": "failure-title-iron-man-sharp-v7-3",
+        "text": "The engineering department recalled the prototype on grounds of excessive interpretive geometry."
+      }
+    ],
+    "batman": [
+      {
+        "id": "failure-title-batman-sharp-v7-1",
+        "family": "failure-title-batman-sharp-v7-1",
+        "text": "The Batcave rejected the equipment because the budget cannot cover another origin story."
+      },
+      {
+        "id": "failure-title-batman-sharp-v7-2",
+        "family": "failure-title-batman-sharp-v7-2",
+        "text": "The caped crusader was defeated by an ordinary plastic emergency."
+      },
+      {
+        "id": "failure-title-batman-sharp-v7-3",
+        "family": "failure-title-batman-sharp-v7-3",
+        "text": "The utility belt now requires a compartment for manufacturing evidence."
+      }
+    ],
+    "jurassic park": [
+      {
+        "id": "failure-title-jurassic-park-sharp-v7-1",
+        "family": "failure-title-jurassic-park-sharp-v7-1",
+        "text": "The dinosaurs survived genetic engineering but not desktop manufacturing."
+      },
+      {
+        "id": "failure-title-jurassic-park-sharp-v7-2",
+        "family": "failure-title-jurassic-park-sharp-v7-2",
+        "text": "The containment system failed before there was anything alive to escape."
+      },
+      {
+        "id": "failure-title-jurassic-park-sharp-v7-3",
+        "family": "failure-title-jurassic-park-sharp-v7-3",
+        "text": "The park's opening was postponed until somebody develops a less extinct product."
+      }
+    ],
+    "shrek": [
+      {
+        "id": "failure-title-shrek-sharp-v7-1",
+        "family": "failure-title-shrek-sharp-v7-1",
+        "text": "The swamp rejected the donation on environmental grounds."
+      },
+      {
+        "id": "failure-title-shrek-sharp-v7-2",
+        "family": "failure-title-shrek-sharp-v7-2",
+        "text": "The ogre's layers turned out to be a literal manufacturing liability."
+      },
+      {
+        "id": "failure-title-shrek-sharp-v7-3",
+        "family": "failure-title-shrek-sharp-v7-3",
+        "text": "The fairy tale was rewritten to end in a bucket of scraps."
+      }
+    ],
+    "barbie": [
+      {
+        "id": "failure-title-barbie-sharp-v7-1",
+        "family": "failure-title-barbie-sharp-v7-1",
+        "text": "The dream house will now feature a room dedicated to unresolved manufacturing issues."
+      },
+      {
+        "id": "failure-title-barbie-sharp-v7-2",
+        "family": "failure-title-barbie-sharp-v7-2",
+        "text": "The doll's latest career is forensic evidence technician."
+      },
+      {
+        "id": "failure-title-barbie-sharp-v7-3",
+        "family": "failure-title-barbie-sharp-v7-3",
+        "text": "The accessory was removed from the product line before pink became a meaningful choice."
+      }
+    ],
+    "monopoly": [
+      {
+        "id": "failure-title-monopoly-sharp-v7-1",
+        "family": "failure-title-monopoly-sharp-v7-1",
+        "text": "The bank foreclosed on the property before it acquired four walls."
+      },
+      {
+        "id": "failure-title-monopoly-sharp-v7-2",
+        "family": "failure-title-monopoly-sharp-v7-2",
+        "text": "The token was sent directly to recycling without collecting anything."
+      },
+      {
+        "id": "failure-title-monopoly-sharp-v7-3",
+        "family": "failure-title-monopoly-sharp-v7-3",
+        "text": "The landlord discovered an unusually convincing argument against speculative construction."
+      }
+    ],
+    "good will hunting": [
+      {
+        "id": "failure-title-good-will-hunting-sharp-v7-1",
+        "family": "failure-title-good-will-hunting-sharp-v7-1",
+        "text": "The chalkboard has an equation for adhesion and the printer still failed to solve it."
+      },
+      {
+        "id": "failure-title-good-will-hunting-sharp-v7-2",
+        "family": "failure-title-good-will-hunting-sharp-v7-2",
+        "text": "The mathematical prodigy was reassigned to a cleanup shift at the machine shop."
+      },
+      {
+        "id": "failure-title-good-will-hunting-sharp-v7-3",
+        "family": "failure-title-good-will-hunting-sharp-v7-3",
+        "text": "The model was offered therapy for unresolved issues with its build plate."
+      }
+    ],
+    "office space": [
+      {
+        "id": "failure-title-office-space-sharp-v7-1",
+        "family": "failure-title-office-space-sharp-v7-1",
+        "text": "The printer was invited to a meeting about its experimental interpretation of deliverables."
+      },
+      {
+        "id": "failure-title-office-space-sharp-v7-2",
+        "family": "failure-title-office-space-sharp-v7-2",
+        "text": "The progress report is going to be attached to a large pile of plastic."
+      },
+      {
+        "id": "failure-title-office-space-sharp-v7-3",
+        "family": "failure-title-office-space-sharp-v7-3",
+        "text": "The office equipment provided a compelling argument for taking it outside."
+      }
+    ],
+    "ghost face": [
+      {
+        "id": "failure-title-ghost-face-sharp-v7-1",
+        "family": "failure-title-ghost-face-sharp-v7-1",
+        "text": "The mask discovered a way to horrify people without appearing in a movie."
+      },
+      {
+        "id": "failure-title-ghost-face-sharp-v7-2",
+        "family": "failure-title-ghost-face-sharp-v7-2",
+        "text": "The production crew lost its villain to a mundane manufacturing accident."
+      },
+      {
+        "id": "failure-title-ghost-face-sharp-v7-3",
+        "family": "failure-title-ghost-face-sharp-v7-3",
+        "text": "The sequel was canceled because the antagonist cannot maintain a coherent face."
+      }
+    ],
+    "baby groot": [
+      {
+        "id": "failure-title-baby-groot-sharp-v7-1",
+        "family": "failure-title-baby-groot-sharp-v7-1",
+        "text": "The sapling is now closer to mulch than a member of the Guardians."
+      },
+      {
+        "id": "failure-title-baby-groot-sharp-v7-2",
+        "family": "failure-title-baby-groot-sharp-v7-2",
+        "text": "The tree failed to establish roots on an unusually flat piece of soil."
+      },
+      {
+        "id": "failure-title-baby-groot-sharp-v7-3",
+        "family": "failure-title-baby-groot-sharp-v7-3",
+        "text": "The little plant returned to compost before learning a second sentence."
+      }
+    ],
+    "wall e": [
+      {
+        "id": "failure-title-wall-e-sharp-v7-1",
+        "family": "failure-title-wall-e-sharp-v7-1",
+        "text": "The robot joined the trash it was originally employed to collect."
+      },
+      {
+        "id": "failure-title-wall-e-sharp-v7-2",
+        "family": "failure-title-wall-e-sharp-v7-2",
+        "text": "The recycling department experienced a particularly ironic equipment failure."
+      },
+      {
+        "id": "failure-title-wall-e-sharp-v7-3",
+        "family": "failure-title-wall-e-sharp-v7-3",
+        "text": "The compactor will process the remains of its own miniature representative."
+      }
     ]
   }
 }
