@@ -303,20 +303,25 @@ def test_measuring_a_fit_is_faster_than_writing_each_step(tmp_path, monkeypatch)
     monkeypatch.undo()
     assert steps['old'] and steps['new'], steps
 
-    def best(fn, runs=5):
-        times = []
-        for _ in range(runs):
-            start = time.perf_counter()
-            fn()
-            times.append(time.perf_counter() - start)
-        return min(times)
-    old = best(lambda: _old_painted_fit(path, view, plates, 3.0))
-    new = best(lambda: jobs_slice.painted_fit(path, view, plates, 3.0))
+    # Old and new alternate within each round, so a load spike on a shared
+    # runner hits both sides instead of skewing one window. The best of each
+    # side is kept.
+    old_times, new_times = [], []
+    for _ in range(7):
+        start = time.perf_counter()
+        _old_painted_fit(path, view, plates, 3.0)
+        old_times.append(time.perf_counter() - start)
+        start = time.perf_counter()
+        jobs_slice.painted_fit(path, view, plates, 3.0)
+        new_times.append(time.perf_counter() - start)
+    old, new = min(old_times), min(new_times)
     # Per step: about 0.30 on this source (one parse, nothing serialized),
-    # about 0.42 under CI's coverage. The fit's fixed costs (the hull sweep)
-    # count against it; the gate leaves room for a loaded runner.
+    # about 0.42 under CI's coverage, and 0.61 once on a loaded CI runner
+    # (main at ac9db0ea). The fit's fixed costs (the hull sweep) count against
+    # it. Writing a 3MF at every step, the regression this guards, costs about
+    # 1.0 per step, so 0.8 still fails it and leaves room for a loaded runner.
     per_step = (new / steps['new']) / (old / steps['old'])
-    assert per_step < 0.6, (new, old, steps)
+    assert per_step < 0.8, (new, old, steps)
 
 
 @pytest.mark.parametrize('bad', ['8G', '', '1', '80'])
