@@ -512,6 +512,261 @@
         "family": "failure-title-dice-3",
         "text": "The casino has returned the equipment before the first losing bet."
       }
+    ],
+    "bed gap": [
+      {
+        "id": "failure-title-bed-gap-phase2-1",
+        "family": "failure-title-bed-gap-phase2-1",
+        "text": "The first layer ghosted the bed before they even exchanged numbers."
+      },
+      {
+        "id": "failure-title-bed-gap-phase2-2",
+        "family": "failure-title-bed-gap-phase2-2",
+        "text": "Gravity got involved because the slicer refused to put anything in writing."
+      },
+      {
+        "id": "failure-title-bed-gap-phase2-3",
+        "family": "failure-title-bed-gap-phase2-3",
+        "text": "The print attempted a standing jump and discovered it had no legs."
+      }
+    ],
+    "prime tower": [
+      {
+        "id": "failure-title-prime-tower-phase2-1",
+        "family": "failure-title-prime-tower-phase2-1",
+        "text": "The waste management department became the disaster it was hired to prevent."
+      },
+      {
+        "id": "failure-title-prime-tower-phase2-2",
+        "family": "failure-title-prime-tower-phase2-2",
+        "text": "Even the printer's garbage needed a structural engineer and got an intern."
+      },
+      {
+        "id": "failure-title-prime-tower-phase2-3",
+        "family": "failure-title-prime-tower-phase2-3",
+        "text": "The tower fell before it could invoice the main model for rent."
+      }
+    ],
+    "nested assembly": [
+      {
+        "id": "failure-title-nested-assembly-phase2-1",
+        "family": "failure-title-nested-assembly-phase2-1",
+        "text": "Somewhere in the hierarchy a component resigned without telling the other components."
+      },
+      {
+        "id": "failure-title-nested-assembly-phase2-2",
+        "family": "failure-title-nested-assembly-phase2-2",
+        "text": "The assembly managed to break its own chain of command."
+      },
+      {
+        "id": "failure-title-nested-assembly-phase2-3",
+        "family": "failure-title-nested-assembly-phase2-3",
+        "text": "The parts held a committee meeting instead of forming a functional object."
+      }
+    ],
+    "color change": [
+      {
+        "id": "failure-title-color-change-phase2-1",
+        "family": "failure-title-color-change-phase2-1",
+        "text": "The palette changed faster than the printer could change its mind."
+      },
+      {
+        "id": "failure-title-color-change-phase2-2",
+        "family": "failure-title-color-change-phase2-2",
+        "text": "The colors reached a bipartisan agreement to remain in the purge bin."
+      },
+      {
+        "id": "failure-title-color-change-phase2-3",
+        "family": "failure-title-color-change-phase2-3",
+        "text": "The model got fired halfway through its costume change."
+      }
+    ],
+    "support clearance": [
+      {
+        "id": "failure-title-support-clearance-phase2-1",
+        "family": "failure-title-support-clearance-phase2-1",
+        "text": "The supports and model are now bound by a custody dispute nobody wanted."
+      },
+      {
+        "id": "failure-title-support-clearance-phase2-2",
+        "family": "failure-title-support-clearance-phase2-2",
+        "text": "The clearance gap was apparently specified by someone measuring with a horoscope."
+      },
+      {
+        "id": "failure-title-support-clearance-phase2-3",
+        "family": "failure-title-support-clearance-phase2-3",
+        "text": "The scaffolding quit and the overhang immediately discovered the unemployment rate."
+      }
+    ],
+    "negative z": [
+      {
+        "id": "failure-title-negative-z-phase2-1",
+        "family": "failure-title-negative-z-phase2-1",
+        "text": "The first layer filed for excavation permits instead of adhesion."
+      },
+      {
+        "id": "failure-title-negative-z-phase2-2",
+        "family": "failure-title-negative-z-phase2-2",
+        "text": "The printer cannot manufacture underground parking no matter how aggressively the slicer suggests it."
+      },
+      {
+        "id": "failure-title-negative-z-phase2-3",
+        "family": "failure-title-negative-z-phase2-3",
+        "text": "The model went below zero and took its career prospects with it."
+      }
+    ],
+    "disjoint islands": [
+      {
+        "id": "failure-title-disjoint-islands-phase2-1",
+        "family": "failure-title-disjoint-islands-phase2-1",
+        "text": "The islands declared independence from both the mainland and the laws of adhesion."
+      },
+      {
+        "id": "failure-title-disjoint-islands-phase2-2",
+        "family": "failure-title-disjoint-islands-phase2-2",
+        "text": "A tiny plastic archipelago became an international rescue operation."
+      },
+      {
+        "id": "failure-title-disjoint-islands-phase2-3",
+        "family": "failure-title-disjoint-islands-phase2-3",
+        "text": "The model was divided into territories and lost every border dispute."
+      }
+    ],
+    "bridge": [
+      {
+        "id": "failure-title-bridge-phase2-1",
+        "family": "failure-title-bridge-phase2-1",
+        "text": "The bridge solved congestion by eliminating the possibility of crossing."
+      },
+      {
+        "id": "failure-title-bridge-phase2-2",
+        "family": "failure-title-bridge-phase2-2",
+        "text": "A suspension bridge without suspension has a more honest name: debris."
+      },
+      {
+        "id": "failure-title-bridge-phase2-3",
+        "family": "failure-title-bridge-phase2-3",
+        "text": "The road crew poured plastic over the river and called it a day."
+      }
+    ],
+    "mac mini": [
+      {
+        "id": "failure-title-mac-mini-phase2-1",
+        "family": "failure-title-mac-mini-phase2-1",
+        "text": "The computer is now supported primarily by the concept of hope."
+      },
+      {
+        "id": "failure-title-mac-mini-phase2-2",
+        "family": "failure-title-mac-mini-phase2-2",
+        "text": "The rack failed before the Mac could become obsolete for a second time."
+      },
+      {
+        "id": "failure-title-mac-mini-phase2-3",
+        "family": "failure-title-mac-mini-phase2-3",
+        "text": "A decade of hardware longevity undone by a few millimeters of ambitious plastic."
+      }
+    ],
+    "raspberry pi": [
+      {
+        "id": "failure-title-raspberry-pi-phase2-1",
+        "family": "failure-title-raspberry-pi-phase2-1",
+        "text": "The Pi has been waiting for its case longer than it waited for a software update."
+      },
+      {
+        "id": "failure-title-raspberry-pi-phase2-2",
+        "family": "failure-title-raspberry-pi-phase2-2",
+        "text": "The single board computer survived a worldwide shortage only to be defeated by its housing."
+      },
+      {
+        "id": "failure-title-raspberry-pi-phase2-3",
+        "family": "failure-title-raspberry-pi-phase2-3",
+        "text": "The enclosure failed its entrance exam for a computer the size of a sandwich."
+      }
+    ],
+    "temperature tower": [
+      {
+        "id": "failure-title-temperature-tower-phase2-1",
+        "family": "failure-title-temperature-tower-phase2-1",
+        "text": "The thermometer testified against every floor of the building."
+      },
+      {
+        "id": "failure-title-temperature-tower-phase2-2",
+        "family": "failure-title-temperature-tower-phase2-2",
+        "text": "The tower collected experimental evidence that the experiment was a mistake."
+      },
+      {
+        "id": "failure-title-temperature-tower-phase2-3",
+        "family": "failure-title-temperature-tower-phase2-3",
+        "text": "The calibration results are in and the independent variable is regret."
+      }
+    ],
+    "torture toaster": [
+      {
+        "id": "failure-title-torture-toaster-phase2-1",
+        "family": "failure-title-torture-toaster-phase2-1",
+        "text": "The toaster performed the torture on its own manufacturing equipment."
+      },
+      {
+        "id": "failure-title-torture-toaster-phase2-2",
+        "family": "failure-title-torture-toaster-phase2-2",
+        "text": "Breakfast has been postponed pending an investigation by the structural failure department."
+      },
+      {
+        "id": "failure-title-torture-toaster-phase2-3",
+        "family": "failure-title-torture-toaster-phase2-3",
+        "text": "The lever and the spring have agreed to remain legally separated."
+      }
+    ],
+    "cali cat": [
+      {
+        "id": "failure-title-cali-cat-phase2-1",
+        "family": "failure-title-cali-cat-phase2-1",
+        "text": "Schrodinger's cat is now simultaneously a calibration failure and a cleanup assignment."
+      },
+      {
+        "id": "failure-title-cali-cat-phase2-2",
+        "family": "failure-title-cali-cat-phase2-2",
+        "text": "The cat landed on none of its feet and all of its supports."
+      },
+      {
+        "id": "failure-title-cali-cat-phase2-3",
+        "family": "failure-title-cali-cat-phase2-3",
+        "text": "The calibration animal used its first life before the tail was finished."
+      }
+    ],
+    "sorting hat": [
+      {
+        "id": "failure-title-sorting-hat-phase2-1",
+        "family": "failure-title-sorting-hat-phase2-1",
+        "text": "The hat assigned the print to House Wastebasket before the ceremony began."
+      },
+      {
+        "id": "failure-title-sorting-hat-phase2-2",
+        "family": "failure-title-sorting-hat-phase2-2",
+        "text": "Hogwarts has declined to issue a diploma in polymer adhesion."
+      },
+      {
+        "id": "failure-title-sorting-hat-phase2-3",
+        "family": "failure-title-sorting-hat-phase2-3",
+        "text": "The hat refused to sort anything until the printer learned basic levitation."
+      }
+    ],
+    "dummy 13": [
+      {
+        "id": "failure-title-dummy-13-phase2-1",
+        "family": "failure-title-dummy-13-phase2-1",
+        "text": "The action figure now specializes in inaction."
+      },
+      {
+        "id": "failure-title-dummy-13-phase2-2",
+        "family": "failure-title-dummy-13-phase2-2",
+        "text": "The joints failed a physical fitness test designed for objects with no muscles."
+      },
+      {
+        "id": "failure-title-dummy-13-phase2-3",
+        "family": "failure-title-dummy-13-phase2-3",
+        "text": "The assembly instructions have become a missing persons report for several limbs."
+      }
     ]
   }
 }

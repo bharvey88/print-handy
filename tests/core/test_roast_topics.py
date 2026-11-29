@@ -168,3 +168,14 @@ def test_mild_and_harsh_preference(tmp_path):
                        rng=random.Random(3)) == dad["text"]
     assert roast.roast(ctx, custom_path=str(pack), intensity="harsh",
                        rng=random.Random(3)) == sharp["text"]
+
+
+@pytest.mark.parametrize("topic", ["bed gap","prime tower","nested assembly","color change","support clearance","negative z","disjoint islands","bridge","mac mini","raspberry pi","temperature tower","torture toaster","cali cat","sorting hat","dummy 13"])
+def test_new_topics_have_dedicated_completion_and_failure(topic):
+    corpus = roast.load_corpus()
+    ctx = roast.build_context("Decorative Model " + topic + ".3mf")
+    success = dict(roast.candidate_pools(ctx, "completed", corpus))
+    failure = dict(roast.candidate_pools(ctx, "failed", corpus))
+    assert len(success["title:" + topic]) >= 3
+    assert len(failure["failure-title:" + topic]) >= 3
+    assert "title:" + topic not in failure

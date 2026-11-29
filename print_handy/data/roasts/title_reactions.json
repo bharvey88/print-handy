@@ -4845,6 +4845,142 @@
         "family": "title-monopoly-sharp-v5-5",
         "text": "The game teaches children about money, while the printer teaches adults how to unlearn it."
       }
+    ],
+    "bed gap": [
+      {
+        "id": "title-bed-gap-phase2-1",
+        "family": "title-bed-gap-phase2-1",
+        "text": "The first layer left room for a second mortgage."
+      },
+      {
+        "id": "title-bed-gap-phase2-2",
+        "family": "title-bed-gap-phase2-2",
+        "text": "That much clearance between bed and print should require air traffic control."
+      },
+      {
+        "id": "title-bed-gap-phase2-3",
+        "family": "title-bed-gap-phase2-3",
+        "text": "A model with an avoidant attachment style finally found a suitable build plate."
+      }
+    ],
+    "prime tower": [
+      {
+        "id": "title-prime-tower-phase2-1",
+        "family": "title-prime-tower-phase2-1",
+        "text": "An entire office building devoted to changing the color of a plastic frog."
+      },
+      {
+        "id": "title-prime-tower-phase2-2",
+        "family": "title-prime-tower-phase2-2",
+        "text": "The printer built a monument to its own inability to commit."
+      },
+      {
+        "id": "title-prime-tower-phase2-3",
+        "family": "title-prime-tower-phase2-3",
+        "text": "The supporting actor has a larger production budget than the film."
+      }
+    ],
+    "nested assembly": [
+      {
+        "id": "title-nested-assembly-phase2-1",
+        "family": "title-nested-assembly-phase2-1",
+        "text": "Russian nesting dolls have finally been subjected to corporate restructuring."
+      },
+      {
+        "id": "title-nested-assembly-phase2-2",
+        "family": "title-nested-assembly-phase2-2",
+        "text": "Each component reports to another component until nobody knows who makes the thing."
+      },
+      {
+        "id": "title-nested-assembly-phase2-3",
+        "family": "title-nested-assembly-phase2-3",
+        "text": "A mechanical family tree with the emotional complexity of a holiday dinner."
+      }
+    ],
+    "color change": [
+      {
+        "id": "title-color-change-phase2-1",
+        "family": "title-color-change-phase2-1",
+        "text": "Every new color arrives with the environmental footprint of a tiny divorce."
+      },
+      {
+        "id": "title-color-change-phase2-2",
+        "family": "title-color-change-phase2-2",
+        "text": "A rainbow assembled by a printer that bills separately for indecision."
+      },
+      {
+        "id": "title-color-change-phase2-3",
+        "family": "title-color-change-phase2-3",
+        "text": "The model has a wardrobe department and the purge bin needs its own budget committee."
+      }
+    ],
+    "support clearance": [
+      {
+        "id": "title-support-clearance-phase2-1",
+        "family": "title-support-clearance-phase2-1",
+        "text": "The scaffolding has been granted more personal space than most apartment tenants."
+      },
+      {
+        "id": "title-support-clearance-phase2-2",
+        "family": "title-support-clearance-phase2-2",
+        "text": "This model negotiates support like an airline negotiates legroom."
+      },
+      {
+        "id": "title-support-clearance-phase2-3",
+        "family": "title-support-clearance-phase2-3",
+        "text": "An engineering tolerance with the confidence of a child holding a tape measure."
+      }
+    ],
+    "negative z": [
+      {
+        "id": "title-negative-z-phase2-1",
+        "family": "title-negative-z-phase2-1",
+        "text": "The model tried to solve bed adhesion by becoming a basement."
+      },
+      {
+        "id": "title-negative-z-phase2-2",
+        "family": "title-negative-z-phase2-2",
+        "text": "A print that considers the build plate an upper management position."
+      },
+      {
+        "id": "title-negative-z-phase2-3",
+        "family": "title-negative-z-phase2-3",
+        "text": "The coordinates read like the printer took financial advice from a submarine."
+      }
+    ],
+    "disjoint islands": [
+      {
+        "id": "title-disjoint-islands-phase2-1",
+        "family": "title-disjoint-islands-phase2-1",
+        "text": "An archipelago manufactured for the convenience of absolutely nobody with a boat."
+      },
+      {
+        "id": "title-disjoint-islands-phase2-2",
+        "family": "title-disjoint-islands-phase2-2",
+        "text": "The parts are practicing social distancing with admirable commitment."
+      },
+      {
+        "id": "title-disjoint-islands-phase2-3",
+        "family": "title-disjoint-islands-phase2-3",
+        "text": "Even the pieces of this model refuse to be seen together."
+      }
+    ],
+    "bridge": [
+      {
+        "id": "title-bridge-phase2-1",
+        "family": "title-bridge-phase2-1",
+        "text": "Civil engineering called about a bridge built for the commuting needs of an ant."
+      },
+      {
+        "id": "title-bridge-phase2-2",
+        "family": "title-bridge-phase2-2",
+        "text": "That span would be impressive if the destination were not another piece of plastic."
+      },
+      {
+        "id": "title-bridge-phase2-3",
+        "family": "title-bridge-phase2-3",
+        "text": "The infrastructure bill has been reduced to a single nozzle and an unreasonable amount of optimism."
+      }
     ]
   }
 }
