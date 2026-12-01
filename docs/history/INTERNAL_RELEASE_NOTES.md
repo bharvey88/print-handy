@@ -1,5 +1,22 @@
 # Print Handy Internal Release Notes
 
+# Version 2.3.8
+
+**Release Date:** 2026-12-01 (prepared; not published)
+**Range:** 2.3.7..main (49 merged PRs; pre-release checklist #1977).
+**Live checks performed for this release:** none by this version-bump PR.
+**Not verified live:** owed live checks, live GPU inference (`ORT_FLAVOR=openvino`, `ORT_FLAVOR=cuda`), real-camera failure corpus, live printer hardware checks (OctoPrint, QIDI, OpenCreator), and real-install `TIMING.jsonl` proof run are tracked on [release checklist #1977](https://github.com/catduckgnaf/print-handy/issues/1977). No hardware verification is claimed here.
+
+- Upgrade: PrintGuard Standard replaces Obico for local camera failure detection (#1950); new `vision.roast_intensity` (`PRINT_HANDY__VISION__ROAST_INTENSITY`) setting (#1955); container bundles OrcaSlicer 2.5.3, go2rtc 1.10.0, and Bambu Studio 02.09.02.62 HMS catalog counts (#1974, #1975).
+- Camera watchdog: replaced Obico with PrintGuard Standard for local failure detection and credited PrintGuard in the camera watchdog walkthrough (PR #1950, #1968).
+- Roast Engine 2.0: 1,473 new original roasts, model relevance, curated telemetry/status roasts, model-specific completion/failure roasts, roast pack expiry, intact punchlines, and `vision.roast_intensity` (PR #1955, #1956, #1961).
+- Slicing and bed fit: cut per-slice Python overhead, scoped inventory reuse, exposed slice preparation timing, reused first slice when supports are already enabled, optimized support setting lookup, wrote volume plate mesh XML directly, probed lone authored copy centered, prevented fit-rotation supports-off estimate from hiding cantilevers, aligned fit probe and slice volume checks, honored MakerWorld profile support decisions, preserved Orca conflicts when fallback is ineligible, and preserved typed slice causes in chat (PR #1912, #1914, #1916, #1919, #1927, #1929, #1933, #1934, #1935, #1936, #1939, #1941, #1942, #1946, #1948, #1949).
+- Spools, slots, and PETG: shelved spools left at a slot's location in `/spool sync`, kept screen lane relinks after HelixScreen writes old links back, added chat repair path for `claimed_elsewhere` lane notices, reported stale screen lane links after reconciliation, deduplicated slot check warnings, quieted multi-slot failover watch logs, traced archived PETG flow ratio to nozzle layer, and applied Orca vendor temperatures consistently (PR #1892, #1893, #1894, #1895, #1900, #1918, #1928, #1964).
+- Firmware audits and Web UI: audited Klipper 0.14 contracts, OctoPrint 2.0.1 REST contracts, OpenCreator 0.0.7 series release contract, and QIDI firmware filament write restrictions; clarified Web UI print confirmations; made Discord stale-prompt status truthful (PR #1920, #1921, #1923, #1926, #1943, #1954).
+- CI, corpus, and docs automation: externalized regression corpus to `print-handy-corpus`, added MakerWorld offline replay and copies-to-Ready benchmark coverage, updated diagonal-turn and painted-fit timing checks, enabled exact SHA promotion to `develop`, and dispatched docs auto-sync on `main` changes (PR #1897, #1907, #1909, #1910, #1917, #1922, #1925, #1930, #1931, #1932, #1937, #1938, #1944, #1952, #1953, #1958, #1959, #1960, #1962, #1963, #1976).
+
+Merged PRs covered by this release range:
+
 # Version 2.3.7
 
 **Release Date:** 2026-11-24 (prepared; not published)
