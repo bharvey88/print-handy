@@ -15,7 +15,7 @@
 - Firmware audits and Web UI: audited Klipper 0.14 contracts, OctoPrint 2.0.1 REST contracts, OpenCreator 0.0.7 series release contract, and QIDI firmware filament write restrictions; clarified Web UI print confirmations; made Discord stale-prompt status truthful (PR #1920, #1921, #1923, #1926, #1943, #1954).
 - CI, corpus, and docs automation: externalized regression corpus to `print-handy-corpus`, added MakerWorld offline replay and copies-to-Ready benchmark coverage, updated diagonal-turn and painted-fit timing checks, enabled exact SHA promotion to `develop`, and dispatched docs auto-sync on `main` changes (PR #1897, #1907, #1909, #1910, #1917, #1922, #1925, #1930, #1931, #1932, #1937, #1938, #1944, #1952, #1953, #1958, #1959, #1960, #1962, #1963, #1976).
 
-Merged PRs covered by this release range:
+Merged PRs covered by this release range: #1246, #1779, #1893, #1894, #1897, #1900, #1907, #1909, #1910, #1912, #1914, #1916, #1917, #1918, #1919, #1920, #1921, #1922, #1923, #1925, #1926, #1927, #1928, #1929, #1930, #1931, #1932, #1933, #1934, #1935, #1936, #1937, #1939, #1942, #1943, #1944, #1948, #1950, #1952, #1953, #1954, #1955, #1956, #1958, #1959, #1960, #1963, #1964, #1968, #1974, #1975.
 
 # Version 2.3.7
 
