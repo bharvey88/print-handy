@@ -19,7 +19,7 @@ import numpy as np
 
 from .. import logs, printers, settings
 from ..printers.base import start_code_problems
-from . import author_settings, compat_registry, mesh_fast, painted_geometry, resources, slice_warnings
+from . import author_settings, compat_registry, mesh_fast, painted_geometry, resources, slice_warnings, source_colors
 from .compact_geometry import IndexedTriangles
 from . import slice_guard as sg
 from .slice_guard import pre_slice, post_slice
@@ -593,6 +593,25 @@ def _place_indexed(result, target, scale, rotation, bed, mirror=None):
     return res
 
 
+def _shifted_copies(triangles, shifts):
+    """Every (dx, dy) copy of ``triangles``, in shift order, as one triangle sequence.
+
+    Indexed storage (a 3MF source) is replicated as arrays, so a 716k triangle
+    model with two copies is two array adds instead of a million tuple
+    constructions (18 s); _place_indexed then treats each point with the same
+    float64 arithmetic (point + shift) as the scalar loop, so the clones file
+    is byte-identical. Any other sequence keeps the scalar loop.
+    """
+    if isinstance(triangles, IndexedTriangles) and len(triangles):
+        vertices, faces = [], []
+        for index, (dx, dy) in enumerate(shifts):
+            faces.append(triangles.faces + index * len(triangles.vertices))
+            vertices.append(triangles.vertices + np.array([dx, dy, 0.0]))
+        return IndexedTriangles(np.concatenate(vertices), np.concatenate(faces))
+    return [[(point[0] + dx, point[1] + dy, point[2]) for point in triangle]
+            for dx, dy in shifts for triangle in triangles]
+
+
 def _place_triangles(result, target, scale=1.0, rotation=None, bed=None, mirror=None):
     """Rotate (rigid), uniformly scale, then center on the bed with the lowest vertex on Z0.
 
@@ -708,6 +727,21 @@ def source_triangles(source):
 
 
 _FOOTPRINT_CACHE: dict = {}
+
+
+def fit_envelope_fits(extents_mm, bed_mm, max_height_mm, *, margin_mm=0.0, scale=1.0,
+                      check_xy=True):
+    """Conservative extent check shared by probe and slice.
+
+    Probe-accepted poses must pass the slice precheck, and slice-refused poses
+    must be probe-refused; the slice uses zero margin because G-code validation
+    separately guards features beyond the model envelope.
+    """
+    x, y, z = (float(v) * float(scale) for v in extents_mm)
+    bx, by = (float(v) for v in bed_mm[:2])
+    return ((not check_xy or (x <= bx - 2 * float(margin_mm)
+                              and y <= by - 2 * float(margin_mm)))
+            and z <= float(max_height_mm))
 
 
 def _footprint(source, rotation=None):
@@ -1520,7 +1554,32 @@ def start_mesh_profile(state):
     return mesh
 
 
+def apply_supports_decision(process, supports, painted, first_layer=False):
+    """Apply an operator's supports decision to Orca process settings, in place.
+
+    The one resolution of that decision: slice_model applies it, and the background slice compares a
+    first slice with it to skip an identical with-supports run (#1779, #1939). ``painted`` is called
+    only when it matters (it reads the source). Returns (keys set besides enable_support, notes for the
+    author-settings report).
+    """
+    process['enable_support'] = '1' if supports else '0'
+    changed, notes = [], []
+    if (supports and str(process.get('support_type') or '').endswith('(manual)')
+            and not first_layer and not painted()):
+        # Manual placement only supports painted enforcers: with none painted, the
+        # operator's "with supports" would slice with no supports at all (#1373 review).
+        process['support_type'] = process['support_type'].replace('(manual)', '(auto)')
+        changed.append('support_type')
+        notes.append('supports set to automatic placement: the project asked for manual '
+                     'placement but paints no support enforcers')
+    if supports and 'support_type' not in process:
+        process['support_type'] = 'tree(auto)'
+        changed.append('support_type')
+    return changed, notes
+
+
 @painted_geometry.decode_scoped
+@source_colors.inventory_scope()
 def slice_model(source, folder, state, brim=None, first_layer=False, color_decisions=None, preserve_layout=False, filament_slot=None, item_shifts=None, fit_by_object=None, copies=None, scale=None, rotation=None, supports=None, object_ids=None, adapter=None, brim_policy=None, edits=None, towerless=False):
     _slice_started = time.monotonic()
     _slicer_runs = []  # elapsed seconds of each slicer subprocess, for the provenance timing split (#952)
@@ -1597,7 +1656,9 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
     geometry = {'policy': 'original STL unchanged', 'source_sha256': digest(source)}
     from .source_colors import inventory, validate_decisions
     from ..jobs.filament import resolve_filament_selection
+    _inventory_started = time.monotonic()
     manifest = inventory(source) if color_decisions else None
+    _inventory_s = time.monotonic() - _inventory_started
     color_decisions = (validate_decisions(manifest, color_decisions, state, resolve_filament_selection)
                        if color_decisions else None)
     mapping = None
@@ -1629,6 +1690,7 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
     shared_tool = bool(getattr(printer, 'shared_tool', False))
     multi_tool = bool(color_decisions and getattr(printer, 'tool_based', False)
                       and (color_decisions.get('mode') == 'per_part' or identity_single))
+    _geometry_started = time.monotonic()
     if color_decisions and color_decisions.get('mode') == 'per_part':
         # Two routes (#1279, slice_route): a job that keeps the source project
         # and only renumbers its filaments slices the source package remapped
@@ -1694,6 +1756,7 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
             author = project['author']
         input_path = source
         geometry = {'policy': 'derived plate; documented translation preserved; no arrange', 'source_sha256': digest(source)}
+    _geometry_s = time.monotonic() - _geometry_started
     if (color_decisions and color_decisions.get('mode') == 'single_color' and not pause_single
             and source.suffix.lower() == '.3mf'):
         # A one-color job on a height-color source drops the changes; the
@@ -1754,19 +1817,10 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
         _selected('designer', ['enable_support'])
         author_notes.append('supports turned on: the model has painted support enforcers')
     if supports is not None:
-        process.update({'enable_support': '1' if supports else '0'})
-        _selected('operator', ['enable_support'])
-        if (supports and str(process.get('support_type') or '').endswith('(manual)')
-                and not first_layer and not author_settings.painted_supports(source)):
-            # Manual placement only supports painted enforcers: with none painted, the
-            # operator's "with supports" would slice with no supports at all (#1373 review).
-            process['support_type'] = process['support_type'].replace('(manual)', '(auto)')
-            _selected('operator', ['support_type'])
-            author_notes.append('supports set to automatic placement: the project asked for manual '
-                                'placement but paints no support enforcers')
-        if supports and 'support_type' not in process:
-            process['support_type'] = 'tree(auto)'
-            _selected('operator', ['support_type'])
+        changed, notes = apply_supports_decision(process, supports, lambda: author_settings.painted_supports(source),
+                                                 first_layer=first_layer)
+        _selected('operator', ['enable_support', *changed])
+        author_notes.extend(notes)
     if first_layer:
         process.update({'layer_height': '0.2', 'initial_layer_print_height': '0.2', 'wall_loops': '2',
                         'brim_width': '0', 'brim_type': 'no_brim', 'initial_layer_speed': '20',
@@ -2378,8 +2432,7 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
             shifts.append((col * (width + 10), row * (depth + 10)))
         clones = folder / 'clones.stl'
         triangles = source_triangles(input_path)
-        duplicated = [[(point[0] + dx, point[1] + dy, point[2]) for point in triangle]
-                      for dx, dy in shifts for triangle in triangles]
+        duplicated = _shifted_copies(triangles, shifts)
         geometry.update(_place_triangles(duplicated, clones, bed=printer.build_volume().bed_mm))
         input_path = clones
         copies = None
@@ -2512,6 +2565,9 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
         # ZMod documents Nopoop for OrcaSlicer only; another slicer's tower purge is unproven here.
         raise RuntimeError(f'ZMod Nopoop (USE_TRASH_ON_PRINT=0) multicolour needs OrcaSlicer; the configured '
                            f'slicer is {primary}. Nothing was sliced.')
+    # Everything up to the first engine run is preparation, including geometry,
+    # imported profiles, safety checks and generated slicer inputs.
+    _prepare_s = time.monotonic() - _slice_started
     if primary == 'bambu_studio':
         # Opt-in Bambu Studio as the primary slicer (vendor profile allows it, [printer] slicer picks it):
         # Orca never runs, so there is no Orca failure and no fallback.
@@ -2759,7 +2815,8 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
                                f'{_keep_failure_logs(folder) / "flash-studio.log"}',
                                kind='output', slicer=slicer)
         raise SliceFailure(f'output is not generated by {slicer}', kind='output', slicer=slicer)
-    _sub = {}
+    _sub = {'inventory_s': _inventory_s, 'geometry_s': _geometry_s,
+            'prepare_other_s': max(0.0, _prepare_s - _inventory_s - _geometry_s)}
     _t = time.monotonic()
     if multi_tool:
         # No finalize: Orca's output already addresses the toolheads
@@ -2935,13 +2992,18 @@ def slice_model(source, folder, state, brim=None, first_layer=False, color_decis
     if not preserve_layout:
         from .remap_integrity import sliced_plates
         selected_plates = sliced_plates(source, object_ids)
-    return output, {'tool_mapping': mapping, 'source_sha256': digest(source), 'gcode_sha256': digest(output),
+    _source_digest, _gcode_digest = digest(source), digest(output)
+    _python_s = max(0.0, time.monotonic() - _slice_started - _slicer_s)
+    # Include unattributed postprocessing, retries and fallback setup. Measuring
+    # the remainder keeps new work visible without changing any guard.
+    _sub['other_s'] = max(0.0, _python_s - sum(_sub.values()))
+    return output, {'tool_mapping': mapping, 'source_sha256': _source_digest, 'gcode_sha256': _gcode_digest,
                     'selected_plates': selected_plates,
                     # #952: the orca_begin -> orca_finalize_done interval, split. slicer_s is the
                     # subprocess time; python_s is everything else slice_model did (profile
                     # assembly, finalize, the post-slice guard reads).
                     'timing_s': {'slicer_s': round(_slicer_s, 3),
-                                 'python_s': round(max(0.0, time.monotonic() - _slice_started - _slicer_s), 3),
+                                 'python_s': round(_python_s, 3),
                                  'python_subphases_s': {k: round(v, 3) for k, v in _sub.items()}},
                     # The temperatures this artifact was sliced at, preserved so a
                     # later verify checks against them instead of re-resolving
@@ -3148,7 +3210,7 @@ def _multi_plate_capacity(source: Path, state: dict, scale: float = 1.0, single_
 
 
 def orca_plate_capacity(source: Path, state: dict, spacing_mm: float = 10.0, edge_margin_mm: float | None = None,
-                        scale: float = 1.0, copy_limit: int = 16, allow_rotations: bool = True,
+                        scale: float = 1.0, copy_limit: int = 16, allow_rotations: bool = False,
                         rotation=None, supports: bool | None = None, brim_policy=None) -> int:
     """Return the Orca-confirmed copy count; probe failures raise and are never treated as no-fit.
 
@@ -3158,6 +3220,12 @@ def orca_plate_capacity(source: Path, state: dict, spacing_mm: float = 10.0, edg
     ``supports`` probes with the same support setting the slice will use (None: the 3MF
     author's setting, else off). Tree supports can double a part's footprint, so a probe
     without them over-reports copies.
+
+    Orca never turns the part here unless ``allow_rotations`` is passed: the slice
+    centers the part in the pose the probe was given and never applies a turn Orca's
+    arrange found, so a probe that turned it reported a fit the slice then refused
+    (a 231 x 74 mm part judged to fit a 220 mm bed). A turn that fits is found by
+    ``fit_options`` and recorded on the job as an exact ``rotation``.
     """
     import tempfile
     source = Path(source)
@@ -3199,8 +3267,15 @@ def orca_plate_capacity(source: Path, state: dict, spacing_mm: float = 10.0, edg
         min_y, max_y = min(p[1] for p in hull), max(p[1] for p in hull)
         w = max_x - min_x
         d = max_y - min_y
-        if (z_max - z_min) * scale > max_h:
-            return 0  # Orca happily "arranges" a part taller than the gantry; refuse here.
+        # A lone copy is the loosest case this probe can report (the multi-copy
+        # path falls back to it), so the shortcut uses the single-copy edge and
+        # the same 0.1 mm tolerance as the arranged-bounds check below: it may
+        # only refuse what that check would refuse anyway.
+        if ((z_max - z_min) * scale > max_h
+                or (not allow_rotations and not fit_envelope_fits(
+                    (w, d, z_max - z_min), (bed_x, bed_y), max_h,
+                    margin_mm=max(0.0, single_margin - 0.1), scale=scale))):
+            return 0  # Orca arrange does not enforce height or the authored XY envelope.
 
         scaled_w, scaled_d = w * scale, d * scale
         expand_mm = max(0.0, (spacing_mm - 2.0) / 2.0)
