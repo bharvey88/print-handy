@@ -32,7 +32,9 @@ class OpenCreatorIsWatched(unittest.TestCase):
     def test_baseline_is_the_audited_release_and_names_its_evidence(self):
         entry = self.watched["OpenCreator"]
         self.assertEqual(entry.baseline, "0.1.0")
-        self.assertRegex(entry.baseline_source, r"#\d+")
+        self.assertIn(entry.baseline, entry.baseline_source)
+        self.assertIn("#1983", entry.baseline_source)
+        self.assertIn("hardware", entry.baseline_source)
 
     def test_watch_and_feed_follow_the_same_repository(self):
         feed = (ROOT / "docs" / "firmware-feed.toml").read_text(encoding="utf-8")
