@@ -17,31 +17,30 @@ No print started by Print Handy has been verified on ZMod hardware.
 
 ## Audited ZMod version
 
-Print Handy's ZMod contracts were last audited against **ZMod 1.7.6**
-(released 2026-11-11; the feature-by-feature audit is
-[#1269](https://github.com/catduckgnaf/print-handy/issues/1269),
-following the 1.7.5 audit in
-[#562](https://github.com/catduckgnaf/print-handy/issues/562)). The
-1.7.6 audit checked every changelog row against the release payloads
-and Print Handy's code and found no change to the contracts Print
-Handy relies on: the `.gcode.3mf` package it delivers (the plate-name
-shape ZMod reads is unchanged), the `START_PRINT` start path, the
-`SAVE_ZMOD_DATA` parameters Print Handy names in its guidance
-(`LOAD_ZOFFSET`, `USE_TRASH_ON_PRINT`), the Moonraker objects it
-reads, the camera stream's endpoint shape, and the native `/detail`
-read. What 1.7.6 changed sits behind ZMod's own boundaries: the
-`ORCA_FF` and `orca_lanes` parameters evaluated below now ship in an
-audited release; the AFC panel is built into ZMod (the `zmod_afclite`
-plugin is removed and its spool and weight settings migrate
-automatically on the printer; Print Handy never read the plugin's
-variables, so nothing changes for Print Handy); the `MF_GCODE` macro
-Print Handy never used is removed; and the Creator models gain one
-opt-in parameter, `KLIPPER_C5` (see "How the models differ"). The
-1.7.5 floor for `.gcode.3mf` delivery stands: Print Handy delivers
+Print Handy's ZMod contracts were last audited against **ZMod 1.7.7**
+(released 2026-12-01, #1979; following the 1.7.6 audit in
+[#1269](https://github.com/catduckgnaf/print-handy/issues/1269) and the
+1.7.5 audit in [#562](https://github.com/catduckgnaf/print-handy/issues/562)).
+The 1.7.7 audit checked the release changelog against Print Handy's ZMod
+contracts and found no change to the contracts Print Handy relies on:
+the `.gcode.3mf` package it delivers (the plate-name shape ZMod reads is
+unchanged), the `START_PRINT` start path, the `SAVE_ZMOD_DATA` parameters
+Print Handy names in its guidance (`LOAD_ZOFFSET`, `USE_TRASH_ON_PRINT`),
+the Moonraker objects it reads, the camera stream's endpoint shape, and
+the native `/detail` read. What 1.7.7 changes sits behind ZMod's own
+boundaries: AD5M, AD5M Pro and AD5X upgrade to Klipper 14 (`klipper13`
+migrates automatically to `klippernew`; Klipper 0.14 contracts were
+separately audited in [KLIPPER-014-AUDIT.md](KLIPPER-014-AUDIT.md)),
+stock firmware 5.2.0 (AD5M/AD5M Pro) and 2.0.1 (Creator 5/5 Pro) support
+lands, GuppyScreen 0.1.50 and Fluidd 1.38.1 update, Moonraker adds
+non-blocking file scanning, and experimental `TEST_PA` / `TEST_PA_EMPTY`
+auto-PA calibration is added without auto-applying results. Physical
+ZMod 1.7.7 behavior remains hardware-unverified.
+The 1.7.5 floor for `.gcode.3mf` delivery stands: Print Handy delivers
 that package by default on ZMod 1.7.5 or newer
 (`[printer] zmod_delivery_format`, see
 [DEVICE-AD5X.md](DEVICE-AD5X.md)); that path is not yet live-verified.
-The next ZMod release diffs against this 1.7.6 baseline, and the
+The next ZMod release diffs against this 1.7.7 baseline, and the
 weekly firmware watch (see [COMPONENTS.md](COMPONENTS.md)) opens an
 issue when one appears.
 
