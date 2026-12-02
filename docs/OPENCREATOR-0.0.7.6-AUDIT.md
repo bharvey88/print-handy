@@ -13,3 +13,8 @@ The report describes an OpenCreator AFC runout, followed by the operator manuall
 ## Hardware-unverified
 
 No physical OpenCreator printer was actuated or tested. The following remain unverified: actual CFW and SBC installs/updates, HelixScreen MIPS beta install/update, AFC/ACE runout failover and dock temperatures, and Print Handy runout alert presentation during an actual print. The upstream #19 behavior was read from its public issue report and logs, not independently reproduced.
+
+
+## OpenCreator 0.1.0 public beta addendum
+
+OpenCreator 0.1.0 (published 2026-12-01, tag commit `45723831d5b2225e41a9160ad682c18f031`, #1983) was reviewed against Print Handy's OpenCreator contracts: the VFA rewrite removes `VFA_COMPENSATION` (Print Handy does not invoke it), adds `C5_PARK_CARRIAGE`, bucket purging / optional `C5_PURGE_WIPE`, purge-bucket pause/resume, `ace/ace-pro.cfg` / `ace/ace-2-pro.cfg` support, and power-loss recovery metadata retention. Print Handy's `C5_PRINT_START`, `C5_PRINT_STOP`, Moonraker status contracts, and fail-closed AFC/ACE behavior remain unchanged; physical 0.1.0 hardware behavior remains unverified.

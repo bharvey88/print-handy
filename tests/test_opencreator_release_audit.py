@@ -12,11 +12,12 @@ CAPTURE = ROOT / "tests" / "fixtures" / "opencreator" / "releases.json"
 
 def test_release_fixture_has_exact_order_versions_and_tags():
     evidence = json.loads(CAPTURE.read_text(encoding="utf-8"))
-    assert [item["tag"] for item in evidence["releases"]] == ["0.0.7.4", "0.0.7.5", "0.0.7.6"]
+    assert [item["tag"] for item in evidence["releases"]] == ["0.0.7.4", "0.0.7.5", "0.0.7.6", "0.1.0"]
     assert [item["tag_commit"] for item in evidence["releases"]] == [
         "d3e9125a4f45a2ab832abf478d254bd9b43780fb",
         "08ee1668ac3e60d8ae296005330596c69467a600",
         "30d58984465bb55c61b437865b9e4b794cc4b666",
+        "45723831d5b2225e41a9160ad682c18f031",
     ]
     assert all(item["url"].endswith("/tag/" + item["tag"]) for item in evidence["releases"])
 
