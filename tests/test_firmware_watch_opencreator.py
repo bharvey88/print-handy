@@ -31,7 +31,7 @@ class OpenCreatorIsWatched(unittest.TestCase):
 
     def test_baseline_is_the_audited_release_and_names_its_evidence(self):
         entry = self.watched["OpenCreator"]
-        self.assertEqual(entry.baseline, "0.0.7.6")
+        self.assertEqual(entry.baseline, "0.1.0")
         self.assertRegex(entry.baseline_source, r"#\d+")
 
     def test_watch_and_feed_follow_the_same_repository(self):
@@ -64,12 +64,12 @@ class OpenCreatorIsWatched(unittest.TestCase):
                     ("GET", "/repos/me/repo/labels/firmware-watch"): {"name": "x"},
                     ("POST", "/repos/me/repo/issues"): {"number": 12},
                     ("GET", f"/repos/{entry.repo}/releases"): [
-                        {"tag_name": "0.0.7.7", "name": "", "prerelease": False,
-                         "draft": False, "published_at": "2026-11-25T00:52:13Z",
-                         "html_url": "https://example.invalid/0.0.7.7"},
-                        {"tag_name": "0.0.7.6", "name": "", "prerelease": False,
-                         "draft": False, "published_at": "2026-11-22T08:46:20Z",
-                         "html_url": "https://example.invalid/0.0.7.6"},
+                        {"tag_name": "0.1.1", "name": "", "prerelease": False,
+                         "draft": False, "published_at": "2026-12-02T00:00:00Z",
+                         "html_url": "https://example.invalid/0.1.1"},
+                        {"tag_name": "0.1.0", "name": "", "prerelease": False,
+                         "draft": False, "published_at": "2026-12-01T21:40:00Z",
+                         "html_url": "https://example.invalid/0.1.0"},
                     ],
                 }.get(key, [])
 
