@@ -82,7 +82,7 @@ class OpenCreatorIsWatched(unittest.TestCase):
             watch.run(Path(tmp), "me/repo", False, Client())
         writes = [c for c in calls if c[0] != "GET"]
         self.assertEqual(len(writes), 1, writes)
-        self.assertEqual(writes[0][2]["title"], "Firmware release: OpenCreator 0.0.7.7")
+        self.assertEqual(writes[0][2]["title"], "Firmware release: OpenCreator 0.1.1")
 
 
 if __name__ == "__main__":
