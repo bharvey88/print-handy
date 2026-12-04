@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-12-03T11:46:03Z",
+ "generated_at": "2026-12-04T18:09:18Z",
  "source": "https://github.com/catduckgnaf/print-handy",
  "firmware": [
   {
@@ -106,22 +106,22 @@
    "stock_models": [],
    "update": "On a printer whose Moonraker lists a helixscreen component, run /print-firmware update helixscreen; otherwise use HelixScreen's own installer.",
    "latest": {
-    "version": "1.1.1",
-    "tag": "v1.1.1",
-    "published_at": "2026-11-27T01:50:34Z",
-    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.1.1"
+    "version": "1.1.2",
+    "tag": "v1.1.2",
+    "published_at": "2026-12-04T03:21:02Z",
+    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.1.2"
    },
    "latest_stable": {
-    "version": "1.1.1",
-    "tag": "v1.1.1",
-    "published_at": "2026-11-27T01:50:34Z",
-    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.1.1"
+    "version": "1.1.2",
+    "tag": "v1.1.2",
+    "published_at": "2026-12-04T03:21:02Z",
+    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.1.2"
    },
    "latest_prerelease": {
-    "version": "1.2.0-alpha.5",
-    "tag": "v1.2.0-alpha.5",
-    "published_at": "2026-12-02T07:05:23Z",
-    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.2.0-alpha.5",
+    "version": "1.2.0-alpha.6",
+    "tag": "v1.2.0-alpha.6",
+    "published_at": "2026-12-04T01:30:53Z",
+    "url": "https://github.com/prestonbrown/helixscreen/releases/tag/v1.2.0-alpha.6",
     "track": "alpha"
    },
    "audited": null,
