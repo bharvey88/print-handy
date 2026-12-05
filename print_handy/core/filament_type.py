@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -483,9 +484,23 @@ def picker_label_text(name: Any, material: Any, spool_id: Any, grams: Any) -> st
     return _picker(text, spool_id, grams)
 
 
+def format_grams(value):
+    """A weight for display, rounded to a whole gram. None when it is not a number.
+
+    865.722 g is shown as 866 g. The stored weight is not changed, and an
+    edit field keeps the exact value.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, int):
+        return f"{value} g"
+    if not math.isfinite(value):
+        return None
+    return f"{round(value)} g"
+
+
 def _picker(text: str, spool_id: Any, grams: Any) -> str:
-    if isinstance(grams, (int, float)) and not isinstance(grams, bool):
-        amount = f"{grams:g} g left"
-    else:
-        amount = "grams unknown"
+    amount = format_grams(grams) or "grams unknown"
+    if amount != "grams unknown":
+        amount = f"{amount} left"
     return f"{text} · #{spool_id} · {amount}"

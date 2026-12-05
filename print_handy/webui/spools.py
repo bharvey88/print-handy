@@ -554,8 +554,9 @@ def edit(data, printer_id, body=None, *, client=None, mr=None,
     except SpoolsError as refusal:
         return refusal.code, {"ok": False, "reason": refusal.reason}
     detail = f"Spool #{spool_id} updated in Spoolman."
+    from ..core.filament_type import format_grams
     if "remaining_weight" in spool_patch:
-        detail = f"Spool #{spool_id} now has {spool_patch['remaining_weight']:g} g left in Spoolman."
+        detail = f"Spool #{spool_id} now has {format_grams(spool_patch['remaining_weight'])} left in Spoolman."
     if "extra" in spool_patch:
         detail = (f"Spool #{spool_id} renamed to {body['nickname'].strip()!r}; only this spool changed."
                   if str(body.get("nickname") or "").strip() else
@@ -790,13 +791,15 @@ def render_spools_index(entries, *, theme=shell.DEFAULT_THEME):
 
 def _amount_text(spool):
     """Grams and percent as the #744 loaded view words them."""
+    from print_handy.core.filament_type import format_grams
     grams = spool.get("remaining_weight")
-    if grams is None:
+    shown = format_grams(grams)
+    if shown is None:
         return "amount unknown"
-    text = f"{grams:g} g left"
+    text = f"{shown} left"
     if spool.get("remaining_percent") is not None:
-        initial = spool.get("initial_weight")
-        text += f" ({spool['remaining_percent']:.0f}% of {initial:g} g)"
+        initial = format_grams(spool.get("initial_weight")) or "unknown"
+        text += f" ({spool['remaining_percent']:.0f}% of {initial})"
     else:
         text += " (percent unknown: the spool's starting weight is not recorded)"
     return text
