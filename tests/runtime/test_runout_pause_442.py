@@ -410,14 +410,18 @@ class ResumeMachineryTests(unittest.TestCase):
         self.assertEqual(labels["Cancel print"], "pbalert:cancel:abcd1234")
 
     def test_resume_fires_only_on_the_button_click(self):
-        alert = {"kind": "paused", "filename": "a.gcode"}
-        with mock.patch.object(print_control, "status", return_value=st("paused")), \
+        alert = {"kind": "paused", "filename": "a.gcode", "identity": "job-1"}
+        with mock.patch.object(print_control, "status", return_value={**st("paused"), "identity": "job-1"}), \
                 mock.patch.object(print_control, "resume",
                                   return_value=(True, "Resumed.")) as resume:
             pab.components("abcd1234", "paused")  # posting the alert must not resume
             resume.assert_not_called()
             reply = pab.handle_click("resume", alert)
-            resume.assert_called_once_with("a.gcode")
+            resume.assert_called_once_with("a.gcode", status_guard=mock.ANY)
+            guard = resume.call_args.kwargs["status_guard"]
+            self.assertTrue(callable(guard))
+            self.assertFalse(guard({**st("paused"), "identity": "job-1"}))
+            self.assertTrue(guard({**st("paused"), "identity": "other-job"}))
         self.assertEqual(reply, "Resumed.")
 
 

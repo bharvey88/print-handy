@@ -10,6 +10,7 @@ import json
 import re
 import secrets
 import logging
+import math
 import threading
 import time
 import urllib.request
@@ -243,6 +244,58 @@ def take(aid: str) -> dict[str, Any] | None:
 
 _MUTE_STORE = "visual_muted"
 _MUTE_KEEP_S = 7 * 24 * 3600
+
+
+def _active_state_path() -> Path:
+    """Sidecar file beside STATE tracking each printer's current print identity."""
+    return STATE.with_name(f"{STATE.stem}.active.json")
+
+
+def _active_key(printer_id: str | None) -> str:
+    owner = _owner(printer_id)
+    return str(owner or printer_id or "_default")
+
+
+def note_active_print(identity: Any, printer_id: str | None = None,
+                      now: float | None = None) -> None:
+    """Record or clear the active print identity for ``printer_id``.
+
+    Listeners record the print's per-instance identity at a fresh start
+    and clear it (``None``) when the print ends. Pause alerts use this
+    to reject a stale alert even if a later print of the same file hits
+    the exact same ``print_duration`` or runs on a family with no duration.
+    """
+    now = time.time() if now is None else float(now)
+    key = _active_key(printer_id)
+    ident = str(identity or "").strip() or None
+    path = _active_state_path()
+    with _LOCK:
+        loaded = state_file.read_object(path)
+        # A record that still names a print never ages out: an active print can
+        # stay paused longer than any expiry, and its alert must still be checked
+        # against it. Only cleared records (print ended) are pruned by age.
+        data = {
+            k: v for k, v in loaded.items()
+            if isinstance(v, dict) and (str(v.get("identity") or "").strip()
+                                        or now - (_timestamp(v.get("at")) or 0) < _MUTE_KEEP_S)
+        }
+        data[key] = {"identity": ident, "at": now}
+        state_file.write_atomic(path, data, indent=1)
+
+
+def active_print_identity(printer_id: str | None = None) -> tuple[bool, str | None]:
+    """Return ``(tracked, identity)`` for ``printer_id`` from the listener sidecar."""
+    loaded = state_file.read_object(_active_state_path())
+    row = loaded.get(_active_key(printer_id))
+    if not isinstance(row, dict):
+        return False, None
+    ident = str(row.get("identity") or "").strip() or None
+    if ident:
+        return True, ident  # an active print's record stays valid for the whole print
+    at = _timestamp(row.get("at"))
+    if at is None or time.time() - at >= _MUTE_KEEP_S:
+        return False, None
+    return True, None
 
 
 def _mute_key(filename: str, identity: Any = None) -> str:
@@ -542,17 +595,16 @@ def latest_alert_message(kind: str, filename: str) -> tuple[str, str] | None:
 
 
 def rearm_alert(token: str, channel_id: str, message_id: str, content: str, kind: str,
-                filename: str, printer_id: str | None = None) -> bool:
+                filename: str, printer_id: str | None = None,
+                identity: Any = None, print_duration: Any = None) -> bool:
     """Rewrite an existing alert message in place with fresh buttons. False on any failure.
 
     The message's old buttons may already be spent (a press claims its
     alert), so a new alert row is recorded for the same message and its
     buttons replace the old ones. A failed edit forgets the new row.
     """
-    extra: dict[str, Any] = {"message_id": str(message_id), "channel_id": str(channel_id)}
-    owner = _owner(printer_id)
-    if owner:
-        extra["printer_id"] = owner
+    extra = alert_fields(printer_id=printer_id, identity=identity, print_duration=print_duration)
+    extra.update(message_id=str(message_id), channel_id=str(channel_id))
     aid = record(kind, filename, **extra)
     if edit_message(token, channel_id, message_id, content, components(aid, kind)):
         return True
@@ -1286,14 +1338,20 @@ def _owner(printer_id: str | None = None) -> str:
     return settings.default_printer_id()
 
 
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 def alert_fields(connection: str | None = None, printer_id: str | None = None,
-                 identity: Any = None) -> dict[str, Any]:
+                 identity: Any = None, print_duration: Any = None) -> dict[str, Any]:
     """The routing fields an alert record carries, as the button posts record them.
 
-    The family connection (#460), the owning printer (``_owner``) and the
-    per-print identity (#476). Web chat (bot/web_feed.py) records its own
-    alert from these, so its buttons route a press exactly as a chat
-    button on the same alert does.
+    The family connection (#460), the owning printer (``_owner``), the
+    per-print identity (#476), and the snapshot ``print_duration``. Web
+    chat (bot/web_feed.py) records its own alert from these, so its
+    buttons route a press exactly as a chat button on the same alert does.
     """
     extra: dict[str, Any] = {}
     if connection:
@@ -1303,6 +1361,9 @@ def alert_fields(connection: str | None = None, printer_id: str | None = None,
         extra["printer_id"] = owner
     if identity:
         extra["identity"] = str(identity)
+    duration = _finite_number(print_duration)
+    if duration is not None:
+        extra["print_duration"] = duration
     return extra
 
 
@@ -1338,7 +1399,8 @@ def _alert_printer(alert: dict[str, Any]) -> tuple[str | None, str | None]:
 
 def post_with_buttons(token: str, channel_id: str, content: str, kind: str, filename: str,
                       connection: str | None = None, printer_id: str | None = None,
-                      identity: Any = None, mention_user_id: str | None = None) -> bool:
+                      identity: Any = None, mention_user_id: str | None = None,
+                      print_duration: Any = None) -> bool:
     """Post the alert with buttons. False means the caller should fall back to plain text.
 
     ``mention_user_id`` is the one user this alert may ping (the print's
@@ -1354,14 +1416,8 @@ def post_with_buttons(token: str, channel_id: str, content: str, kind: str, file
     """
     if not token or not channel_id:
         return False
-    extra: dict[str, Any] = {}
-    if connection:
-        extra["connection"] = connection
-    owner = _owner(printer_id)
-    if owner:
-        extra["printer_id"] = owner
-    if identity:
-        extra["identity"] = str(identity)
+    extra = alert_fields(connection=connection, printer_id=printer_id,
+                         identity=identity, print_duration=print_duration)
     aid = record(kind, filename, **extra)
     content, allowed = rest.starter_mention(content, mention_user_id)
     body = json.dumps({"content": content[:1990], "components": components(aid, kind),
@@ -1406,7 +1462,7 @@ def telegram_keyboard(aid: str, kind: str) -> list[list[dict[str, str]]]:
 
 def post_telegram_with_buttons(token: str, chat_id: str, content: str, kind: str, filename: str,
                                connection: str | None = None, printer_id: str | None = None,
-                               identity: Any = None) -> bool:
+                               identity: Any = None, print_duration: Any = None) -> bool:
     """Post the alert to a Telegram chat with its buttons as an inline keyboard (#1291).
 
     The Telegram mirror of ``post_with_buttons``: the same recorded alert
@@ -1418,14 +1474,8 @@ def post_telegram_with_buttons(token: str, chat_id: str, content: str, kind: str
     """
     if not token or not chat_id:
         return False
-    extra: dict[str, Any] = {}
-    if connection:
-        extra["connection"] = connection
-    owner = _owner(printer_id)
-    if owner:
-        extra["printer_id"] = owner
-    if identity:
-        extra["identity"] = str(identity)
+    extra = alert_fields(connection=connection, printer_id=printer_id,
+                         identity=identity, print_duration=print_duration)
     aid = record(kind, filename, **extra)
     from print_handy.bot import telegram_rest
     ok, detail = telegram_rest.send(token, str(chat_id), content,
@@ -1509,7 +1559,8 @@ def matrix_alert(event_id: str) -> tuple[str | None, dict[str, Any] | None]:
 def post_matrix_with_reactions(homeserver: str, token: str, room_id: str, content: str, kind: str,
                                filename: str, connection: str | None = None,
                                printer_id: str | None = None, identity: Any = None,
-                               mention_user_id: str | None = None) -> bool:
+                               mention_user_id: str | None = None,
+                               print_duration: Any = None) -> bool:
     """Post the alert to a Matrix room with its actions as reactions (#1291).
 
     The Matrix mirror of ``post_with_buttons``: the same recorded alert
@@ -1525,14 +1576,8 @@ def post_matrix_with_reactions(homeserver: str, token: str, room_id: str, conten
     """
     if not homeserver or not token or not room_id:
         return False
-    extra: dict[str, Any] = {}
-    if connection:
-        extra["connection"] = connection
-    owner = _owner(printer_id)
-    if owner:
-        extra["printer_id"] = owner
-    if identity:
-        extra["identity"] = str(identity)
+    extra = alert_fields(connection=connection, printer_id=printer_id,
+                         identity=identity, print_duration=print_duration)
     aid = record(kind, filename, **extra)
     from print_handy.bot import matrix_rest
     kwargs = {"mention_user_id": mention_user_id} if mention_user_id else {}
@@ -1824,6 +1869,7 @@ def _repost_alert(kind: str, filename: str, alert: dict[str, Any], content: str)
     connection = alert.get("connection") or None
     printer_id = alert.get("printer_id") or None
     identity = alert.get("identity")
+    print_duration = _duration_s(alert)
     token, channel = "", ""
     try:
         token = _config.discord_token()
@@ -1833,15 +1879,10 @@ def _repost_alert(kind: str, filename: str, alert: dict[str, Any], content: str)
             "could not resolve the Discord routing for the replacement alert", exc_info=True)
     if token and channel and post_with_buttons(token, channel, content, kind, filename,
                                                 connection=connection, printer_id=printer_id,
-                                                identity=identity):
+                                                identity=identity, print_duration=print_duration):
         return ""
-    extra: dict[str, Any] = {}
-    if connection:
-        extra["connection"] = connection
-    if printer_id:
-        extra["printer_id"] = printer_id
-    if identity:
-        extra["identity"] = str(identity)
+    extra = alert_fields(connection=connection, printer_id=printer_id,
+                         identity=identity, print_duration=print_duration)
     return record(kind, filename, **extra)
 
 
@@ -1933,6 +1974,59 @@ def recover_from_stop(filename: str, printer_id: str | None = None, *, wait_s: f
     if cleared:
         lines.append(MAINTENANCE_FOLLOW_UP)
     return "\n".join(lines)
+
+
+def _duration_s(status: dict[str, Any]) -> float | None:
+    """print_duration as seconds, or None when the status does not carry one."""
+    return _finite_number(status.get("print_duration"))
+
+
+def _stale_pause_prompt(alert: dict[str, Any], status: dict[str, Any]) -> str | None:
+    """Refuse a paused alert's Resume or Cancel when it is no longer that paused job.
+
+    The same filename can be printing again or paused on a later run after
+    the prompt's job ended. Validate per-print identity (from the live
+    status or the listener's active-print record) and recorded duration so
+    the old prompt cannot resume or cancel a later print of the same file.
+    Alerts that are not pause prompts are unchanged.
+    """
+    if alert.get("kind") != "paused":
+        return None
+    filename = str(alert.get("filename") or "")
+    current_name = str(status.get("filename") or "")
+    if filename and current_name and current_name != filename:
+        return "A different print is loaded now than the one in this alert. Nothing sent."
+    state = str(status.get("state") or "unknown")
+    if state != "paused":
+        return (f"This pause prompt does not match a paused job. "
+                f"The printer is {state}. Nothing sent.")
+    alert_id = str(alert.get("identity") or "").strip()
+    if alert_id:
+        status_id = str(status.get("identity") or status.get("job_id") or "").strip()
+        if status_id:
+            if status_id != alert_id:
+                return "This pause prompt is for an earlier print of this file. Nothing sent."
+        else:
+            tracked, live_id = active_print_identity(alert.get("printer_id"))
+            if not tracked:
+                # Neither the printer nor the listener can name the current print:
+                # a duration match alone cannot tell it from a later same-file print.
+                return ("This pause prompt could not confirm it is still the same print. "
+                        "Nothing sent.")
+            if live_id != alert_id:
+                return "This pause prompt is for an earlier print of this file. Nothing sent."
+    remembered = _duration_s(alert)
+    current = _duration_s(status)
+    if remembered is not None:
+        if current is None:
+            return "This pause prompt could not confirm the paused job's elapsed time. Nothing sent."
+        if abs(current - remembered) > 1:
+            return "This pause prompt is for an earlier print of this file. Nothing sent."
+    if not alert_id:
+        # A live identity cannot establish which print produced an old alert
+        # that never recorded one, even when filename and duration match.
+        return "This pause prompt could not confirm it is still the same print. Nothing sent."
+    return None
 
 
 def handle_click(action: str, alert: dict[str, Any] | None, *,
@@ -2064,6 +2158,11 @@ def handle_click(action: str, alert: dict[str, Any] | None, *,
         return oc_alerts.refuse_action(action, alert, adapter)
     control = printer_control.for_printer(pid)
     connection = alert.get("connection")
+    # Also validate the service's own preflight, not just this earlier read.
+    guard: dict[str, Any] = (
+        {"status_guard": lambda status: _stale_pause_prompt(alert, status)}
+        if alert.get("kind") == "paused" else {}
+    )
     if connection:
         # A non-Moonraker family's pause alert (#460): the press goes to
         # that family's own adapter control (family_control), with its
@@ -2071,8 +2170,20 @@ def handle_click(action: str, alert: dict[str, Any] | None, *,
         # below, whose transport only speaks to Moonraker endpoints.
         if not control.accepts_alert(connection):
             return printer_control.FOREIGN_ALERT_TEXT
+        if action in ("resume", "cancel") and alert.get("kind") == "paused":
+            # Use the service's status reader, not a control driver, to validate
+            # a pause prompt before the command service handles the action.
+            try:
+                live = control.status(alert_connection=connection)
+            except Exception as exc:
+                return f"Not confirmed: I could not read the printer ({exc}). Nothing sent."
+            if not isinstance(live, dict):
+                return "Not confirmed: I could not read the printer. Nothing sent."
+            stale = _stale_pause_prompt(alert, live)
+            if stale:
+                return stale
         if action == "resume":
-            ok, msg = control.resume(filename, alert_connection=connection)
+            ok, msg = control.resume(filename, alert_connection=connection, **guard)
             if not ok and "still reports paused" in msg:
                 # #837: the claimed alert's buttons are gone; leave a
                 # fresh paused alert behind so Resume/Cancel survive.
@@ -2080,15 +2191,19 @@ def handle_click(action: str, alert: dict[str, Any] | None, *,
                               f"Still paused: {filename}. Tap Resume or Cancel below.")
             return msg
         if action == "cancel":
-            return control.cancel(filename, alert_connection=connection)[1]
+            return control.cancel(filename, alert_connection=connection, **guard)[1]
         return "That alert action is not recognized. Nothing sent."
     if action == "recover":
         if alert.get("kind") != "shutdown":
             return "That alert action is not recognized. Nothing sent."
         return recover_from_stop(filename, pid)
     st = pc.status(**kw)
+    if action in ("resume", "cancel"):
+        stale = _stale_pause_prompt(alert, st)
+        if stale:
+            return stale
     if action == "resume":
-        ok, msg = control.resume(filename)
+        ok, msg = control.resume(filename, **guard)
         if not ok and ("still reports paused" in msg or msg == pc.HEAD_EMPTY_TEXT):
             # #837: resume was sent but the printer is still paused, and
             # the claimed alert's buttons are gone — re-post the paused
@@ -2113,7 +2228,7 @@ def handle_click(action: str, alert: dict[str, Any] | None, *,
         if filename and st.get("filename") and st["filename"] != filename:
             notes.append("A different print is loaded now than the one in this alert. Not cancelling it.")
         else:
-            notes.append(control.cancel(st.get("filename") or filename)[1])
+            notes.append(control.cancel(st.get("filename") or filename, **guard)[1])
     else:
         notes.append(f"The job is already gone (printer is {st.get('state')}). Nothing to cancel.")
     return "\n".join(notes)

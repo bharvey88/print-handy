@@ -232,21 +232,29 @@ def _spy(**returns):
 
 def test_alert_cancel_and_resume_land_in_the_service():
     calls, methods = _spy(cancel=(True, "Stopped."), resume=(True, "Resumed."))
-    ready = {"klippy": "ready", "state": "paused", "filename": "f.gcode"}
+    # A pause alert must name its print (#1947): the press checks it against the live identity.
+    ready = {"klippy": "ready", "state": "paused", "filename": "f.gcode", "identity": "job:1"}
+    alert = {"kind": "paused", "filename": "f.gcode", "identity": "job:1"}
     with mock.patch.multiple(printer_control.PrinterControl, **methods), \
             mock.patch("print_handy.runtime.print_control.status", return_value=ready):
-        assert pab.handle_click("cancel", {"kind": "paused", "filename": "f.gcode"}) == "Stopped."
-        assert pab.handle_click("resume", {"kind": "paused", "filename": "f.gcode"}) == "Resumed."
+        assert pab.handle_click("cancel", alert) == "Stopped."
+        assert pab.handle_click("resume", alert) == "Resumed."
     assert [(name, pid, args) for name, pid, args, _ in calls] == [
         ("cancel", None, ("f.gcode",)), ("resume", None, ("f.gcode",))]
 
 
 def test_family_alert_press_lands_in_the_service_with_its_connection():
-    calls, methods = _spy(cancel=(True, "Stopped."), accepts_alert=True)
-    alert = {"kind": "paused", "filename": "f.gcode", "connection": "octoprint"}
+    calls, methods = _spy(cancel=(True, "Stopped."), accepts_alert=True,
+                          status={"state": "paused", "filename": "f.gcode", "identity": "op:1"})
+    alert = {"kind": "paused", "filename": "f.gcode", "connection": "octoprint", "identity": "op:1"}
     with mock.patch.multiple(printer_control.PrinterControl, **methods):
         assert pab.handle_click("cancel", alert) == "Stopped."
-    assert calls[-1][0] == "cancel" and calls[-1][3] == {"alert_connection": "octoprint"}
+    assert calls[-1][0] == "cancel"
+    assert set(calls[-1][3]) == {"alert_connection", "status_guard"}
+    assert calls[-1][3]["alert_connection"] == "octoprint"
+    guard = calls[-1][3]["status_guard"]
+    assert guard({"state": "paused", "filename": "f.gcode", "identity": "op:1"}) is None
+    assert isinstance(guard({"state": "paused", "filename": "f.gcode", "identity": "op:2"}), str)
 
 
 def test_family_alert_for_a_changed_printer_sends_nothing():

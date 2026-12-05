@@ -193,9 +193,11 @@ def test_a_press_on_the_second_printers_alert_reaches_only_that_printers_adapter
     shown = build("printing", remote).get("print", {}).get("subtask_name") if connection == "bambulab_lan" \
         else remote
     if action == "resume":
-        b_raws = [build("paused", remote), build("printing", remote)]
+        # The stale-prompt read and service preflight both see the same paused job.
+        b_raws = [build("paused", remote), build("paused", remote), build("printing", remote)]
     else:
-        b_raws = [build("printing", remote), build("complete", remote)]
+        # The stale-prompt read and service preflight see the same paused job; readback is complete.
+        b_raws = [build("paused", remote), build("paused", remote), build("complete", remote)]
     a_raws = [build("paused" if action == "resume" else "printing", remote)]  # the first printer could act too
     printer_a, client_a = _family_printer(connection, a_raws)
     printer_b, client_b = _family_printer(connection, b_raws)
@@ -207,7 +209,9 @@ def test_a_press_on_the_second_printers_alert_reaches_only_that_printers_adapter
             super().__init__(adapter, sleep=lambda s: None)
 
     monkeypatch.setattr(family_control, "FamilyControl", QuickControl)
-    alert = {"kind": "paused", "filename": shown, "printer_id": "printer-b", "connection": connection}
+    monkeypatch.setattr(pab, "active_print_identity", lambda printer_id: (True, "job-1"))
+    alert = {"kind": "paused", "filename": shown, "printer_id": "printer-b", "connection": connection,
+             "identity": "job-1"}
     roster, default = _roster()
     with roster, default, mock.patch("print_handy.runtime.print_control.status") as mr_status, \
             mock.patch("print_handy.runtime.print_control.resume") as mr_resume, \
@@ -241,19 +245,24 @@ def test_an_alert_whose_printer_is_another_family_sends_nothing(monkeypatch, con
 @pytest.mark.parametrize("model", MOONRAKER_MODELS)
 def test_moonraker_families_route_the_press_to_the_alerts_printer(monkeypatch, model, action):
     assert family_control.connection_of(_adapter(model)) == "moonraker"
-    paused = {"klippy": "ready", "state": "paused", "filename": FILE}
+    paused = {"klippy": "ready", "state": "paused", "filename": FILE, "identity": "job-1"}
     control_for = mock.Mock()
     monkeypatch.setattr(family_control, "control_for", control_for)
     roster, default = _roster()
     with roster, default, mock.patch("print_handy.runtime.print_control.status", return_value=paused) as status, \
             mock.patch("print_handy.runtime.print_control.resume", return_value=(True, "Resumed.")) as resume, \
             mock.patch("print_handy.runtime.print_stop.cancel", return_value=(True, "Stopped.")) as cancel:
-        pab.handle_click(action, {"kind": "paused", "filename": FILE, "printer_id": "printer-b"})
+        pab.handle_click(action, {"kind": "paused", "filename": FILE, "printer_id": "printer-b", "identity": "job-1"})
     status.assert_called_once_with(printer_id="printer-b")
     if action == "resume":
-        resume.assert_called_once_with(FILE, printer_id="printer-b")
+        resume.assert_called_once_with(FILE, printer_id="printer-b", status_guard=mock.ANY)
+        guard = resume.call_args.kwargs["status_guard"]
         cancel.assert_not_called()
     else:
-        cancel.assert_called_once_with(FILE, printer_id="printer-b")
+        cancel.assert_called_once_with(FILE, printer_id="printer-b", status_guard=mock.ANY)
+        guard = cancel.call_args.kwargs["status_guard"]
         resume.assert_not_called()
+    assert callable(guard)
+    assert not guard(paused)
+    assert guard({**paused, "identity": "another-job"})
     control_for.assert_not_called()  # a Moonraker alert never takes the family path

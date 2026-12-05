@@ -1,5 +1,7 @@
 """print_alert_buttons: cause text, buttons, click safety. Offline; no printer traffic."""
-from unittest.mock import patch
+import json
+import time
+from unittest.mock import ANY, patch
 
 import pytest
 
@@ -464,9 +466,9 @@ def test_resume_still_paused_reposts_the_paused_alert(tmp_path):
            "Check the printer screen. Not retrying.")
     with patch.object(pab, "STATE", tmp_path / "alerts.json"), token_patch, chat_patch, \
          patch("print_handy.runtime.print_control.status",
-               return_value={"klippy": "ready", "state": "paused", "filename": "f.gcode"}), \
+               return_value={"klippy": "ready", "state": "paused", "filename": "f.gcode", "identity": "job-1"}), \
          patch("print_handy.runtime.print_control.resume", return_value=(False, msg)):
-        out = pab.handle_click("resume", {"kind": "paused", "filename": "f.gcode"})
+        out = pab.handle_click("resume", {"kind": "paused", "filename": "f.gcode", "identity": "job-1"})
         rows = [r for r in pab._load().values() if isinstance(r, dict) and r.get("kind") == "paused"]
     assert out == msg
     assert len(rows) == 1 and rows[0]["filename"] == "f.gcode"
@@ -475,9 +477,9 @@ def test_resume_still_paused_reposts_the_paused_alert(tmp_path):
 def test_resume_success_records_no_fresh_alert(tmp_path):
     with patch.object(pab, "STATE", tmp_path / "alerts.json"), \
          patch("print_handy.runtime.print_control.status",
-               return_value={"klippy": "ready", "state": "paused", "filename": "f.gcode"}), \
+               return_value={"klippy": "ready", "state": "paused", "filename": "f.gcode", "identity": "job-1"}), \
          patch("print_handy.runtime.print_control.resume", return_value=(True, "Resumed.")):
-        out = pab.handle_click("resume", {"kind": "paused", "filename": "f.gcode"})
+        out = pab.handle_click("resume", {"kind": "paused", "filename": "f.gcode", "identity": "job-1"})
         load_after = pab._load()
     assert out == "Resumed."
     assert load_after == {}
@@ -494,6 +496,185 @@ def test_cancel_after_shutdown_refuses_instead_of_restarting():
         out = pab.handle_click("cancel", {"filename": "f.gcode"})
     clr.assert_not_called(); cancel.assert_not_called()
     assert "/print-reboot" in out
+
+
+def test_legacy_pause_prompt_without_identity_fails_closed():
+    alert = {"kind": "paused", "filename": "f.gcode"}
+    status = {"klippy": "ready", "state": "paused", "filename": "f.gcode"}
+    for action in ("resume", "cancel"):
+        with patch("print_handy.runtime.print_control.status", return_value=status), \
+                patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                patch("print_handy.runtime.print_control.resume") as resume:
+            out = pab.handle_click(action, alert)
+        cancel.assert_not_called()
+        resume.assert_not_called()
+        assert "could not confirm" in out and "Nothing sent" in out
+
+
+def test_stale_pause_prompt_does_not_act_on_a_later_print_of_the_same_file():
+    """#1947 phase 4: an old pause prompt must not Resume or Cancel a print
+    of the same file that is no longer the paused job it was asked about."""
+    printing = {"klippy": "ready", "state": "printing", "filename": "f.gcode",
+                "print_duration": 12}
+    alert = {"kind": "paused", "filename": "f.gcode", "print_duration": 4800}
+    with patch("print_handy.runtime.print_control.status", return_value=printing), \
+            patch("print_handy.runtime.print_stop.cancel") as cancel, \
+            patch("print_handy.runtime.print_control.resume") as resume:
+        cancelled = pab.handle_click("cancel", alert)
+        resumed = pab.handle_click("resume", alert)
+    cancel.assert_not_called()
+    resume.assert_not_called()
+    assert "Nothing sent" in cancelled and "printing" in cancelled
+    assert "Nothing sent" in resumed and "printing" in resumed
+    earlier = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+               "print_duration": 8}
+    with patch("print_handy.runtime.print_control.status", return_value=earlier), \
+            patch("print_handy.runtime.print_stop.cancel") as cancel:
+        out = pab.handle_click("cancel", alert)
+    cancel.assert_not_called()
+    assert "earlier print" in out and "Nothing sent" in out
+    later = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+             "print_duration": 5000}
+    for action in ("resume", "cancel"):
+        with patch("print_handy.runtime.print_control.status", return_value=later), \
+                patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                patch("print_handy.runtime.print_control.resume") as resume:
+            out = pab.handle_click(action, alert)
+        cancel.assert_not_called()
+        resume.assert_not_called()
+        assert "earlier print" in out and "Nothing sent" in out
+
+
+def test_stale_pause_prompt_rejects_equal_or_higher_duration_later_print_by_identity(tmp_path):
+    """#1947 phase 4: a later same-file print paused at the exact same or higher
+    duration must still be rejected by per-print identity (both live status
+    identity and listener active-print tracking)."""
+    with patch.object(pab, "STATE", tmp_path / "alerts.json"):
+        alert = {"kind": "paused", "filename": "f.gcode", "print_duration": 4800,
+                 "identity": "job-1"}
+        same_print = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+                      "print_duration": 4800, "identity": "job-1"}
+        with patch("print_handy.runtime.print_control.status", return_value=same_print), \
+                patch("print_handy.runtime.print_control.resume", return_value=(True, "Resumed.")) as resume:
+            assert pab.handle_click("resume", alert) == "Resumed."
+        resume.assert_called_once_with("f.gcode", status_guard=ANY)
+
+        # Direct status identity mismatch at equal duration
+        reprint_equal = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+                         "print_duration": 4800, "identity": "job-2"}
+        for action in ("resume", "cancel"):
+            with patch("print_handy.runtime.print_control.status", return_value=reprint_equal), \
+                    patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                    patch("print_handy.runtime.print_control.resume") as resume:
+                out = pab.handle_click(action, alert)
+            cancel.assert_not_called()
+            resume.assert_not_called()
+            assert "earlier print" in out and "Nothing sent" in out
+
+        # Listener active-print sidecar mismatch when status omits identity
+        pab.note_active_print("job-2")
+        reprint_no_status_id = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+                                "print_duration": 4800}
+        reprint_higher = {"klippy": "ready", "state": "paused", "filename": "f.gcode",
+                          "print_duration": 5000}
+        for live in (reprint_no_status_id, reprint_higher):
+            for action in ("resume", "cancel"):
+                with patch("print_handy.runtime.print_control.status", return_value=live), \
+                        patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                        patch("print_handy.runtime.print_control.resume") as resume:
+                    out = pab.handle_click(action, alert)
+                cancel.assert_not_called()
+                resume.assert_not_called()
+                assert "earlier print" in out and "Nothing sent" in out
+
+        # Missing live print_duration when alert recorded one fails closed
+        pab.note_active_print("job-1")
+        no_duration = {"klippy": "ready", "state": "paused", "filename": "f.gcode"}
+        with patch("print_handy.runtime.print_control.status", return_value=no_duration), \
+                patch("print_handy.runtime.print_stop.cancel") as cancel:
+            out = pab.handle_click("cancel", alert)
+        cancel.assert_not_called()
+        assert "Nothing sent" in out
+
+
+def test_active_identity_outlives_the_mute_expiry_while_the_print_is_active(tmp_path):
+    """Review of #1995: an active print's identity must not expire after seven days.
+
+    A pause alert still open past that point must keep comparing against the
+    tracked identity, and an alert whose identity cannot be checked at all
+    (no status identity, no tracked record) fails closed instead of falling
+    back to a duration match."""
+    alert = {"kind": "paused", "filename": "f.gcode", "print_duration": 4800, "identity": "job-1"}
+    later = {"klippy": "ready", "state": "paused", "filename": "f.gcode", "print_duration": 4800}
+    with patch.object(pab, "STATE", tmp_path / "alerts.json"):
+        long_ago = time.time() - pab._MUTE_KEEP_S - 3600
+        pab.note_active_print("job-2", now=long_ago)
+        assert pab.active_print_identity() == (True, "job-2")
+        for action in ("resume", "cancel"):
+            with patch("print_handy.runtime.print_control.status", return_value=later), \
+                    patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                    patch("print_handy.runtime.print_control.resume") as resume:
+                out = pab.handle_click(action, alert)
+            cancel.assert_not_called()
+            resume.assert_not_called()
+            assert "earlier print" in out and "Nothing sent" in out
+
+        # A later write for another printer keeps this printer's active record.
+        pab.note_active_print("other-job", printer_id="other")
+        assert pab.active_print_identity() == (True, "job-2")
+
+        # A cleared record still ages out, and then nothing names the print: refuse.
+        pab.note_active_print(None, now=long_ago)
+        assert pab.active_print_identity() == (False, None)
+        for action in ("resume", "cancel"):
+            with patch("print_handy.runtime.print_control.status", return_value=later), \
+                    patch("print_handy.runtime.print_stop.cancel") as cancel, \
+                    patch("print_handy.runtime.print_control.resume") as resume:
+                out = pab.handle_click(action, alert)
+            cancel.assert_not_called()
+            resume.assert_not_called()
+            assert "could not confirm" in out and "Nothing sent" in out
+
+
+def test_family_pause_alert_records_identity_and_duration_and_rejects_reprint(tmp_path):
+    from unittest.mock import Mock
+    from print_handy.runtime import family_control as fc
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return b'{"id": "5151"}'
+
+    with patch.object(pab, "STATE", tmp_path / "alerts.json"), \
+            patch.object(pab.urllib.request, "urlopen", lambda req, timeout: Response()):
+        alerts = fc.PauseAlerts("benchy.gcode", "bambulab_lan", printer_id="b1",
+                                retirer=lambda *a: 0)
+        alerts.note("standby", {"state": "standby", "filename": ""})
+        alerts.note("printing", {"state": "printing", "filename": "benchy.gcode"})
+        fc_mel = fc._mel()
+        with patch.object(fc_mel, "_buttonless_standalone", return_value=False), \
+                patch.object(fc_mel, "_bot_token", return_value="tok"), \
+                patch("print_handy.runtime.moonraker_discord_announcements.DISCORD_CHAT_ID", "chan-1"):
+            alerts.note("paused", {"state": "paused", "filename": "benchy.gcode", "print_duration": 4800})
+        alerts.note("complete", {"state": "complete", "filename": "benchy.gcode"})
+
+    saved = json.loads((tmp_path / "alerts.json").read_text())
+    row = next(v for v in saved.values() if isinstance(v, dict) and v.get("kind") == "paused")
+    assert row["identity"] and row["print_duration"] == 4800.0
+    # After print 1 completes and print 2 starts, the stale row is rejected even at 4800s.
+    with patch.object(pab, "STATE", tmp_path / "alerts.json"):
+        alerts2 = fc.PauseAlerts("benchy.gcode", "bambulab_lan", printer_id="b1",
+                                 retirer=lambda *a: 0)
+        alerts2.note("standby", {"state": "standby", "filename": ""})
+        alerts2.note("printing", {"state": "printing", "filename": "benchy.gcode"})
+        service = Mock()
+        service.accepts_alert.return_value = True
+        service.status.return_value = {"state": "paused", "filename": "benchy.gcode", "print_duration": 4800}
+        with patch("print_handy.printer_control.for_printer", return_value=service):
+            out = pab.handle_click("cancel", row)
+        service.cancel.assert_not_called()
+        assert "earlier print" in out and "Nothing sent" in out
 
 
 def test_cancel_paused_ready_cancels_same_file_only():
@@ -619,20 +800,39 @@ class _FakeFamilyControl:
     def __init__(self):
         self.calls = []
 
-    def resume(self, filename):
+    def resume(self, filename, **kwargs):
         self.calls.append(("resume", filename))
         return True, "Resumed. Printer now reports printing."
 
-    def cancel(self, filename):
+    def cancel(self, filename, **kwargs):
         self.calls.append(("cancel", filename))
         return True, "Stopped. Printer now reports standby."
+
+    def status(self):
+        return {"state": "paused", "filename": "f.gcode"}
+
+
+def test_family_pause_prompt_does_not_act_when_the_same_file_is_printing():
+    from unittest.mock import Mock
+    alert = {"kind": "paused", "filename": "f.gcode", "connection": "prusalink",
+             "print_duration": 4000}
+    service = Mock()
+    service.accepts_alert.return_value = True
+    service.status.return_value = {"state": "printing", "filename": "f.gcode", "print_duration": 10}
+    with patch("print_handy.printer_control.for_printer", return_value=service):
+        resumed = pab.handle_click("resume", alert)
+        cancelled = pab.handle_click("cancel", alert)
+    assert "Nothing sent" in resumed and "printing" in resumed
+    assert "Nothing sent" in cancelled and "printing" in cancelled
 
 
 def test_family_alert_clicks_route_to_family_control_never_moonraker():
     from unittest.mock import Mock
     control = _FakeFamilyControl()
-    alert = {"kind": "paused", "filename": "f.gcode", "connection": "prusalink"}
+    alert = {"kind": "paused", "filename": "f.gcode", "connection": "prusalink", "identity": "job-1"}
     with patch("print_handy.runtime.family_control.control_for", return_value=control) as resolve, \
+         patch("print_handy.printer_control.PrinterControl.status", return_value={
+             "state": "paused", "filename": "f.gcode", "identity": "job-1"}), \
          patch("print_handy.runtime.print_control.status", Mock(side_effect=AssertionError("Moonraker path taken"))):
         assert pab.handle_click("resume", alert).startswith("Resumed.")
         assert pab.handle_click("cancel", alert).startswith("Stopped.")
@@ -938,8 +1138,8 @@ def test_a_process_without_an_instance_records_the_default_printer(tmp_path, mon
 @pytest.mark.parametrize("action", ["pause", "resume", "cancel", "recover"])
 def test_buttons_act_on_the_alerts_printer(action):
     kind = {"pause": "visual", "recover": "shutdown"}.get(action, "paused")
-    alert = {"kind": kind, "filename": "f.gcode", "printer_id": "printer-b"}
-    printing = {"klippy": "ready", "state": "printing" if action == "pause" else "paused", "filename": "f.gcode"}
+    alert = {"kind": kind, "filename": "f.gcode", "printer_id": "printer-b", "identity": "job-1"}
+    printing = {"klippy": "ready", "state": "printing" if action == "pause" else "paused", "filename": "f.gcode", "identity": "job-1"}
     roster, default = _roster(TWO_PRINTERS)
     with roster, default, \
             patch("print_handy.runtime.print_stop._lan_adapter", return_value=None) as lan, \
@@ -954,10 +1154,10 @@ def test_buttons_act_on_the_alerts_printer(action):
         assert all(c.args == ("printer-b",) or c.kwargs == {"printer_id": "printer-b"} for c in status.call_args_list)
         _assert_one_pause(send, printer_id="printer-b")
     elif action == "resume":
-        resume.assert_called_once_with("f.gcode", printer_id="printer-b")
+        resume.assert_called_once_with("f.gcode", printer_id="printer-b", status_guard=ANY)
         status.assert_called_once_with(printer_id="printer-b")
     elif action == "cancel":
-        cancel.assert_called_once_with("f.gcode", printer_id="printer-b")
+        cancel.assert_called_once_with("f.gcode", printer_id="printer-b", status_guard=ANY)
         status.assert_called_once_with(printer_id="printer-b")
     else:
         recover.assert_called_once_with("f.gcode", "printer-b")
@@ -976,21 +1176,21 @@ def test_an_old_alert_without_a_printer_is_refused_when_several_are_configured(a
 
 
 def test_an_old_alert_without_a_printer_keeps_working_with_one_printer():
-    st = {"klippy": "ready", "state": "paused", "filename": "f.gcode"}
+    st = {"klippy": "ready", "state": "paused", "filename": "f.gcode", "identity": "job-1"}
     roster, default = _roster([{"id": "printer-a"}])
     with roster, default, patch("print_handy.runtime.print_control.status", return_value=st), \
             patch("print_handy.runtime.print_stop.cancel", return_value=(True, "Stopped.")) as cancel:
-        assert pab.handle_click("cancel", {"kind": "paused", "filename": "f.gcode"}) == "Stopped."
-    cancel.assert_called_once_with("f.gcode")
+        assert pab.handle_click("cancel", {"kind": "paused", "filename": "f.gcode", "identity": "job-1"}) == "Stopped."
+    cancel.assert_called_once_with("f.gcode", status_guard=ANY)
 
 
 def test_the_default_printers_alert_keeps_the_configured_printer_call_shape():
-    st = {"klippy": "ready", "state": "paused", "filename": "f.gcode"}
+    st = {"klippy": "ready", "state": "paused", "filename": "f.gcode", "identity": "job-1"}
     roster, default = _roster(TWO_PRINTERS)
     with roster, default, patch("print_handy.runtime.print_control.status", return_value=st), \
             patch("print_handy.runtime.print_stop.cancel", return_value=(True, "Stopped.")) as cancel:
-        pab.handle_click("cancel", {"kind": "paused", "filename": "f.gcode", "printer_id": "printer-a"})
-    cancel.assert_called_once_with("f.gcode")
+        pab.handle_click("cancel", {"kind": "paused", "filename": "f.gcode", "printer_id": "printer-a", "identity": "job-1"})
+    cancel.assert_called_once_with("f.gcode", status_guard=ANY)
 
 
 # ------------------------------------------------- Telegram alert buttons (#1291 item 15)
