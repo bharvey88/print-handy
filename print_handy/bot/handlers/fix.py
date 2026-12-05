@@ -253,6 +253,19 @@ async def fix_dispatch(event, gateway, **_kwargs):
     session = fix_session.get_session(str(source.user_id), str(source.chat_id),
                                       getattr(source, 'thread_id', None))
     if session is None:
+        notice = fix_session.take_timeout_notice(
+            str(source.user_id), str(source.chat_id), getattr(source, 'thread_id', None))
+        if notice:
+            adapter = _adapter_for(gateway, source)
+            if adapter is not None:
+                await _send(adapter, source, notice)
+            # An explicit /fix still opens a fresh session after the notice, and
+            # other slash commands fall through to their handlers. Ordinary text
+            # stops here so the expired session cannot swallow it.
+            if not _is_command(text):
+                if text.startswith('/'):
+                    return None
+                return {'action': 'skip', 'reason': 'repair session timed out'}
         return await _maybe_start(event, gateway, source, text)
     # Commands for other features and unrelated new model uploads are always
     # left to their existing handlers, even while this conversation is open.
