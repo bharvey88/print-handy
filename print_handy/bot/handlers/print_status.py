@@ -188,6 +188,131 @@ def _real_printer_id(pid):
         return None
 
 
+def _duration_s(status):
+    """print_duration as seconds, or None when the status does not carry one."""
+    value = (status or {}).get("print_duration")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _job_identity(status):
+    """Per-print identifier from a status snapshot, or '' when unavailable."""
+    for key in ("identity", "job_id"):
+        value = (status or {}).get(key)
+        if value is not None and not isinstance(value, bool):
+            text = str(value).strip()
+            if text:
+                return text
+    return ""
+
+
+def _still_the_asked_job(asked, now):
+    """True when ``now`` is still the exact job instance the prompt asked about.
+
+    Filename and nondecreasing duration cannot distinguish a later print of
+    the same file once its duration catches up. Require a matching per-job
+    identifier on both snapshots (failing closed when none is available),
+    and still reject duration resets or paused-state drift when durations
+    are present.
+    """
+    asked_file = str((asked or {}).get("filename") or "")
+    now_file = str((now or {}).get("filename") or "")
+    if not asked_file or asked_file != now_file:
+        return False
+    asked_id = _job_identity(asked)
+    now_id = _job_identity(now)
+    if not asked_id or not now_id or asked_id != now_id:
+        return False
+    then_s, now_s = _duration_s(asked), _duration_s(now)
+    if then_s is not None and now_s is not None:
+        if now_s + 1 < then_s:
+            return False
+        if asked.get("state") == "paused" and now.get("state") == "paused" and 1 < abs(now_s - then_s):
+            return False
+    return True
+
+
+def _stale_status_prompt(asked, now, answer):
+    """Why a print-status button must not act, or None when it still may."""
+    if not _still_the_asked_job(asked, now):
+        state = now.get("state") or "unknown"
+        asked_file = str((asked or {}).get("filename") or "")
+        now_file = str((now or {}).get("filename") or "")
+        if asked_file and asked_file == now_file and (not _job_identity(asked) or not _job_identity(now)):
+            return f"Could not verify the active print instance (printer is {state}). Nothing sent."
+        return (f"That question was for an earlier print. The printer is now {state}. "
+                "Nothing sent.")
+    if answer == "Resume" and now.get("state") != "paused":
+        return (f"That question was for a paused print. The printer is "
+                f"{now.get('state') or 'unknown'}. Nothing sent.")
+    if answer == "Pause" and now.get("state") != "printing":
+        return (f"That question was for a running print. The printer is "
+                f"{now.get('state') or 'unknown'}. Nothing sent.")
+    if answer == "Stop" and now.get("state") not in ACTIVE:
+        return (f"That question was for an active print. The printer is "
+                f"{now.get('state') or 'unknown'}. Nothing sent.")
+    return None
+
+
+def _act_if_same_job(pid, asked, answer, act):
+    """Re-read, check the prompt still names the asked job, then act, all under the
+    printer's control lock. Returns (skip reason or None, reply text).
+
+    Every Print Handy start (print_now) holds the same interprocess control
+    lock, so no Print Handy start can land between this check and the send.
+    This is not atomic on the printer: Moonraker, Bambu LAN and the other
+    families take pause, resume and cancel with no job argument, so a print
+    of the same file started from outside Print Handy (printer screen,
+    Mainsail) after the asked job ends can still receive the command. The
+    reply therefore never claims the command reached the asked job: after
+    sending, the printer is read once more and a different job identity is
+    named in the reply. A lock held by another control action refuses
+    instead of waiting.
+    """
+    from print_handy.runtime import print_control, print_stop
+    lock = print_control._lock_for(_real_printer_id(pid))
+    if not lock.acquire(blocking=False):
+        return ('print status control busy',
+                'Another printer control action is in flight. Nothing sent.')
+    try:
+        try:
+            fresh = print_stop.status(**_pkw(pid))
+        except Exception:
+            logger.exception('/print-status could not re-read the printer')
+            return 'print status read failed', 'Could not read the printer right now. Nothing sent.'
+        stale = _stale_status_prompt(asked, fresh, answer)
+        if stale:
+            return 'print status prompt stale', stale
+        result = act()
+        return None, result + _job_changed_note(pid, asked)
+    finally:
+        lock.release()
+
+
+JOB_CHANGED_NOTE = (" The printer now reports a different print of {name} than the one you were "
+                    "asked about, so the command may have reached that print. Check the printer.")
+
+
+def _job_changed_note(pid, asked):
+    """Text to add when the printer reports another job of the asked file after the send.
+
+    Read-only and best effort: an unreadable printer or a status without a
+    job identity adds nothing, since there is nothing to compare."""
+    from print_handy.runtime import print_stop
+    try:
+        after = print_stop.status(**_pkw(pid))
+    except Exception:
+        logger.debug('/print-status post-send read failed', exc_info=True)
+        return ''
+    asked_id, after_id = _job_identity(asked), _job_identity(after)
+    asked_file = str((asked or {}).get('filename') or '')
+    if (asked_id and after_id and after_id != asked_id
+            and str((after or {}).get('filename') or '') == asked_file):
+        return JOB_CHANGED_NOTE.format(name=asked_file or 'this file')
+    return ''
+
+
 def _resume(control, filename):
     """One resume for the confirmed paused file, through the service (as /print-resume)."""
     return control.resume(filename)[1]
@@ -258,6 +383,7 @@ async def print_status_dispatch(event, gateway, **kwargs):
     if state not in ACTIVE:
         return {'action': 'skip', 'reason': 'print status shown'}
     filename = st.get('filename') or ''
+    asked = dict(st)
     live_key = _live_key_for(source, gateway, _channel_pid(source, gateway, pid))
     if state == 'printing':
         choices = ['Pause', 'Stop', KEEP_LABEL]
@@ -270,10 +396,13 @@ async def print_status_dispatch(event, gateway, **kwargs):
         from print_handy import printer_control
         control = printer_control.for_printer(pid)
         if answer == 'Pause':
-            result = await asyncio.to_thread(_pause, control, pid, filename)
+            act = lambda: _pause(control, pid, filename)  # noqa: E731
         else:
-            result = await asyncio.to_thread(_resume, control, filename)
+            act = lambda: _resume(control, filename)  # noqa: E731
+        reason, result = await asyncio.to_thread(_act_if_same_job, pid, asked, answer, act)
         await adapter.send(chat_id=source.chat_id, metadata=metadata, content=result)
+        if reason:
+            return {'action': 'skip', 'reason': reason}
     elif answer == 'Stop':
         # /print-stop's rule: the stop itself takes a confirm question.
         confirm = await _ask(adapter, source, metadata, live_key,
@@ -281,9 +410,12 @@ async def print_status_dispatch(event, gateway, **kwargs):
                              ['Stop the print', KEEP_LABEL])
         if confirm == 'Stop the print':
             from print_handy import printer_control
-            _sent, result = await asyncio.to_thread(
-                printer_control.for_printer(pid).cancel, filename)
+            control = printer_control.for_printer(pid)
+            reason, result = await asyncio.to_thread(
+                _act_if_same_job, pid, asked, 'Stop', lambda: control.cancel(filename)[1])
             await adapter.send(chat_id=source.chat_id, metadata=metadata, content=result)
+            if reason:
+                return {'action': 'skip', 'reason': reason}
     return {'action': 'skip', 'reason': 'print status shown'}
 
 

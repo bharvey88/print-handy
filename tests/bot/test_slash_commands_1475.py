@@ -171,7 +171,7 @@ def test_help_menu_lists_the_rest():
 # ------------------------------------------------------------- /print-status
 
 def _status(state="printing", **over):
-    st = {"state": state, "filename": "benchy.gcode", "layer": 42, "total_layer": 100,
+    st = {"state": state, "filename": "benchy.gcode", "job_id": "job-1", "layer": 42, "total_layer": 100,
           "progress": 0.42, "print_duration": 3600, "hotend_c": 210.4, "bed_c": 60.2,
           "hotend_target_c": 210, "bed_target_c": 60, "camera_image_path": None}
     st.update(over)
@@ -246,6 +246,151 @@ def test_print_status_stop_button_asks_its_own_confirm_first(cfg):
     assert len(seen_questions) == 2  # the action question, then the stop confirm
     cancel.assert_called_once()
     assert any("Stopped." in text for text in discord.sent)
+
+
+def test_print_status_stale_stop_does_not_act_on_a_later_print_of_the_same_file(cfg):
+    """#1947 phase 4: Resume/Stop from an old prompt must not act once the
+    same file is a later print."""
+    discord, core = make(cfg, auto=False)
+    answers = iter(["Stop", "Stop the print"])
+
+    async def flow():
+        task = asyncio.create_task(core.handle_message(discord.message("/print-status")))
+        for _ in range(400):
+            message = discord.last_question()
+            if message is not None:
+                from print_handy.bot.adapter import parse_custom_id
+                from print_handy.core import prompts
+                buttons = discord.prompt_buttons(message)
+                fresh = [(t, c) for t, c in buttons
+                         if prompts.is_open(parse_custom_id(c)[0])]
+                if fresh:
+                    want = next(answers)
+                    _label, custom_id = next((t, c) for t, c in fresh if t == want)
+                    await discord.press(message, custom_id)
+                    if want == "Stop the print":
+                        break
+            await asyncio.sleep(0.01)
+        return await task
+
+    from print_handy import printer_control
+    paused = _status(state="paused", job_id="job-1", print_duration=4800)
+    later = _status(state="printing", job_id="job-2", print_duration=12)
+    reads = iter([paused, later, later])
+    with mock.patch.object(print_stop, "status", side_effect=lambda *a, **k: next(reads)), \
+            mock.patch.object(printer_control.PrinterControl, "cancel") as cancel, \
+            mock.patch.object(printer_control.PrinterControl, "resume") as resume:
+        out = run(flow())
+    assert out == {"action": "skip", "reason": "print status prompt stale"}
+    cancel.assert_not_called()
+    resume.assert_not_called()
+    assert any("earlier print" in text and "Nothing sent" in text for text in discord.sent)
+
+
+def test_print_status_stop_refuses_later_same_file_print_with_greater_duration(cfg):
+    """A delayed Stop must not cancel a later same-file print whose duration caught up."""
+    discord, core = make(cfg, auto=False)
+    answers = iter(["Stop", "Stop the print"])
+
+    async def flow():
+        task = asyncio.create_task(core.handle_message(discord.message("/print-status")))
+        for _ in range(400):
+            message = discord.last_question()
+            if message is not None:
+                from print_handy.bot.adapter import parse_custom_id
+                from print_handy.core import prompts
+                buttons = discord.prompt_buttons(message)
+                fresh = [(t, c) for t, c in buttons
+                         if prompts.is_open(parse_custom_id(c)[0])]
+                if fresh:
+                    want = next(answers)
+                    _label, custom_id = next((t, c) for t, c in fresh if t == want)
+                    await discord.press(message, custom_id)
+                    if want == "Stop the print":
+                        break
+            await asyncio.sleep(0.01)
+        return await task
+
+    from print_handy import printer_control
+    first = _status(state="printing", job_id="job-1", print_duration=10)
+    later_higher = _status(state="printing", job_id="job-2", print_duration=20)
+    reads = iter([first, later_higher])
+    with mock.patch.object(print_stop, "status", side_effect=lambda *a, **k: next(reads)), \
+            mock.patch.object(printer_control.PrinterControl, "cancel") as cancel:
+        out = run(flow())
+    assert out == {"action": "skip", "reason": "print status prompt stale"}
+    cancel.assert_not_called()
+    assert any("earlier print" in text and "Nothing sent" in text for text in discord.sent)
+
+
+def test_print_status_fails_closed_when_job_identity_is_unavailable():
+    asked = _status(state="printing", job_id=None, print_duration=10)
+    current = _status(state="printing", job_id=None, print_duration=20)
+    assert not print_status._still_the_asked_job(asked, current)
+    msg = print_status._stale_status_prompt(asked, current, "Stop")
+    assert msg and "Nothing sent" in msg and "active print instance" in msg
+
+    asked_no_dur = _status(state="printing", job_id="job-1", print_duration=None)
+    current_no_dur = _status(state="printing", job_id="job-1", print_duration=None)
+    assert print_status._still_the_asked_job(asked_no_dur, current_no_dur)
+    assert print_status._stale_status_prompt(asked_no_dur, current_no_dur, "Stop") is None
+
+
+def test_print_status_refuses_later_paused_print_with_different_duration_or_identity():
+    asked = _status(state="paused", job_id="job-1", print_duration=4800)
+    later_higher = _status(state="paused", job_id="job-1", print_duration=5000)
+    assert not print_status._still_the_asked_job(asked, later_higher)
+    assert "earlier print" in print_status._stale_status_prompt(asked, later_higher, "Resume")
+
+    later_running = _status(state="printing", job_id="job-2", print_duration=5000)
+    assert not print_status._still_the_asked_job(asked, later_running)
+    assert "earlier print" in print_status._stale_status_prompt(asked, later_running, "Stop")
+
+    asked_id = _status(state="paused", print_duration=4800, identity="job-1")
+    later_same_dur = _status(state="paused", print_duration=4800, identity="job-2")
+    assert not print_status._still_the_asked_job(asked_id, later_same_dur)
+
+
+def test_print_status_stale_resume_and_unreadable_reread_send_nothing(cfg):
+    discord, core = make(cfg, auto=False)
+
+    async def press_once(target_discord, target_core, choice):
+        task = asyncio.create_task(target_core.handle_message(target_discord.message("/print-status")))
+        for _ in range(400):
+            message = target_discord.last_question()
+            if message is not None:
+                from print_handy.bot.adapter import parse_custom_id
+                from print_handy.core import prompts
+                buttons = target_discord.prompt_buttons(message)
+                fresh = [(t, c) for t, c in buttons if prompts.is_open(parse_custom_id(c)[0])]
+                if fresh:
+                    _label, custom_id = next((t, c) for t, c in fresh if t == choice)
+                    await target_discord.press(message, custom_id)
+                    break
+            await asyncio.sleep(0.01)
+        return await task
+
+    from print_handy import printer_control
+    reads = iter([_status(state="paused", print_duration=4800), _status(state="paused", print_duration=12)])
+    with mock.patch.object(print_stop, "status", side_effect=lambda *a, **k: next(reads)), \
+            mock.patch.object(printer_control.PrinterControl, "resume") as resume:
+        out = run(press_once(discord, core, "Resume"))
+    assert out == {"action": "skip", "reason": "print status prompt stale"}
+    resume.assert_not_called()
+
+    discord2, core2 = make(cfg, auto=False)
+    def fail_second(*a, **k):
+        if getattr(fail_second, "n", 0) == 0:
+            fail_second.n = 1
+            return _status(state="printing", print_duration=100)
+        raise RuntimeError("down")
+
+    with mock.patch.object(print_stop, "status", side_effect=fail_second), \
+            mock.patch.object(printer_control.PrinterControl, "send_pause") as pause:
+        out2 = run(press_once(discord2, core2, "Pause"))
+    assert out2 == {"action": "skip", "reason": "print status read failed"}
+    pause.assert_not_called()
+    assert any("Nothing sent" in text for text in discord2.sent)
 
 
 def test_print_status_unreadable_printer_is_an_honest_answer(cfg):
@@ -338,3 +483,83 @@ def test_print_status_keys_on_the_printer_the_command_named():
     with mock.patch("print_handy.bot.handlers.common._channel_printer_id", return_value="channel-printer"):
         assert print_status._channel_pid(mock.Mock(), gateway, "named-printer") == "named-printer"
         assert print_status._channel_pid(mock.Mock(), gateway, None) == "channel-printer"
+
+
+def _press_stop_then_confirm(core, discord):
+    answers = iter(["Stop", "Stop the print"])
+
+    async def flow():
+        task = asyncio.create_task(core.handle_message(discord.message("/print-status")))
+        for _ in range(400):
+            message = discord.last_question()
+            if message is not None:
+                from print_handy.bot.adapter import parse_custom_id
+                from print_handy.core import prompts
+                buttons = discord.prompt_buttons(message)
+                fresh = [(t, c) for t, c in buttons if prompts.is_open(parse_custom_id(c)[0])]
+                if fresh:
+                    want = next(answers)
+                    _label, custom_id = next((t, c) for t, c in fresh if t == want)
+                    await discord.press(message, custom_id)
+                    if want == "Stop the print":
+                        break
+            await asyncio.sleep(0.01)
+        return await task
+    return flow
+
+
+def test_print_status_stop_checks_and_cancels_under_the_control_lock(cfg):
+    """Review of #1996: the job check and the cancel run under the printer's
+    control lock, the same lock every Print Handy start holds, so no start can
+    land between them; a busy lock refuses without sending."""
+    from print_handy import printer_control
+    from print_handy.runtime import print_control
+
+    discord, core = make(cfg, auto=False)
+    held = []
+
+    def fake_cancel(self, filename, **kw):
+        held.append(print_control._lock_for(print_status._real_printer_id(None)).locked())
+        return True, "Stopped."
+
+    with mock.patch.object(print_stop, "status", return_value=_status()), \
+            mock.patch.object(printer_control.PrinterControl, "cancel", fake_cancel):
+        run(_press_stop_then_confirm(core, discord)())
+    assert held == [True]
+    assert any("Stopped." in text for text in discord.sent)
+
+    discord, core = make(cfg, auto=False)
+    lock = print_control._lock_for(print_status._real_printer_id(None))
+    assert lock.acquire(blocking=False)
+    try:
+        with mock.patch.object(print_stop, "status", return_value=_status()), \
+                mock.patch.object(printer_control.PrinterControl, "cancel") as cancel:
+            out = run(_press_stop_then_confirm(core, discord)())
+    finally:
+        lock.release()
+    cancel.assert_not_called()
+    assert out == {"action": "skip", "reason": "print status control busy"}
+    assert any("in flight" in text and "Nothing sent" in text for text in discord.sent)
+
+
+def test_print_status_names_a_job_change_seen_after_the_send(cfg):
+    """Review of #1996: the printer takes Stop with no job argument, so the
+    reply must not claim the asked job received it. When the read after the
+    send shows another job of the same file, the reply says so."""
+    from print_handy import printer_control
+    discord, core = make(cfg, auto=False)
+    asked = _status(state="printing", job_id="job-1")
+    reads = iter([asked, asked, _status(state="printing", job_id="job-2", print_duration=5)])
+    with mock.patch.object(print_stop, "status", side_effect=lambda *a, **k: next(reads)), \
+            mock.patch.object(printer_control.PrinterControl, "cancel", return_value=(True, "Stopped.")):
+        run(_press_stop_then_confirm(core, discord)())
+    reply = next(text for text in discord.sent if text.startswith("Stopped."))
+    assert "different print of benchy.gcode" in reply and "Check the printer" in reply
+
+    discord, core = make(cfg, auto=False)
+    done = _status(state="cancelled", job_id="")
+    reads = iter([asked, asked, done])
+    with mock.patch.object(print_stop, "status", side_effect=lambda *a, **k: next(reads)), \
+            mock.patch.object(printer_control.PrinterControl, "cancel", return_value=(True, "Stopped.")):
+        run(_press_stop_then_confirm(core, discord)())
+    assert "Stopped." in discord.sent and not any("different print" in t for t in discord.sent)
