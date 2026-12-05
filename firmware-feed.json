@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generated_at": "2026-12-04T18:09:18Z",
+ "generated_at": "2026-12-05T18:11:55Z",
  "source": "https://github.com/catduckgnaf/print-handy",
  "firmware": [
   {
@@ -78,16 +78,16 @@
    "stock_models": [],
    "update": "OpenCreator updates itself from its own updater, or from Fluidd or Mainsail; an update can flash the printer's boards, so never start one during a print. Print Handy reports OpenCreator updates and does not apply them.",
    "latest": {
-    "version": "0.1.0",
-    "tag": "0.1.0",
-    "published_at": "2026-12-01T11:42:14Z",
-    "url": "https://github.com/FlashForge-C5-Modding-Group/OpenCreator/releases/tag/0.1.0"
+    "version": "0.1.9",
+    "tag": "0.1.9",
+    "published_at": "2026-12-05T12:22:20Z",
+    "url": "https://github.com/FlashForge-C5-Modding-Group/OpenCreator/releases/tag/0.1.9"
    },
    "latest_stable": {
-    "version": "0.1.0",
-    "tag": "0.1.0",
-    "published_at": "2026-12-01T11:42:14Z",
-    "url": "https://github.com/FlashForge-C5-Modding-Group/OpenCreator/releases/tag/0.1.0"
+    "version": "0.1.9",
+    "tag": "0.1.9",
+    "published_at": "2026-12-05T12:22:20Z",
+    "url": "https://github.com/FlashForge-C5-Modding-Group/OpenCreator/releases/tag/0.1.9"
    },
    "latest_prerelease": null,
    "audited": "0.1.0",
