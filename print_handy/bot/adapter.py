@@ -78,7 +78,7 @@ class StandaloneAdapter(BasePlatformAdapter):
     async def send(self, chat_id, content, reply_to=None, metadata=None, files=None):
         import discord
         body, paths = rest.outgoing(content, files)
-        pieces = rest.chunks(body)
+        pieces = rest.discord_chunks(body)
         first = None
         opened = []
         try:
@@ -112,7 +112,7 @@ class StandaloneAdapter(BasePlatformAdapter):
         """
         import discord
         body, paths = rest.outgoing(content, files)
-        pieces = rest.chunks(body)
+        pieces = rest.discord_chunks(body)
         first = None
         opened = []
         try:
@@ -157,7 +157,7 @@ class StandaloneAdapter(BasePlatformAdapter):
         try:
             channel = await self._channel(chat_id, metadata)
             await channel.get_partial_message(int(message_id)).edit(
-                content=str(content)[:rest.LIMIT])
+                content=rest.discord_edit_text(content))
         except Exception as exc:
             logger.info("Discord edit failed: %r", exc)
             return SendResult(False, error=str(exc))
@@ -176,7 +176,7 @@ class StandaloneAdapter(BasePlatformAdapter):
         """One message with one button per choice. A press resolves ``clarify_id`` in the registry."""
         import discord
         labels = [str(c) for c in choices][:MAX_BUTTONS]
-        pieces = rest.chunks(question)
+        pieces = rest.discord_chunks(question)
         try:
             channel = await self._channel(chat_id, metadata)
             for piece in pieces[:-1]:
@@ -217,7 +217,7 @@ class StandaloneAdapter(BasePlatformAdapter):
         labels_by_cid = {}
         try:
             channel = await self._channel(chat_id, metadata)
-            pieces = rest.chunks(question)
+            pieces = rest.discord_chunks(question)
             for piece in pieces[:-1]:
                 await channel.send(piece, allowed_mentions=discord.AllowedMentions.none())
             first_id = None
@@ -239,7 +239,7 @@ class StandaloneAdapter(BasePlatformAdapter):
                         options=[discord.SelectOption(label=label, value=label) for label in labels],
                         custom_id=custom_id(group["clarify_id"], 0)))
                 content = pieces[-1] + ('\n' + '\n'.join(legend) if legend else '')
-                pages = rest.chunks(content)
+                pages = rest.discord_chunks(content)
                 for page in pages[:-1]:
                     await channel.send(page, allowed_mentions=discord.AllowedMentions.none())
                 message = await channel.send(pages[-1], view=view,
@@ -265,7 +265,7 @@ class StandaloneAdapter(BasePlatformAdapter):
         message = (row or {}).get("message")
         if message is None:
             return False
-        text = str(question)[:rest.LIMIT]
+        text = rest.discord_edit_text(question)
         try:
             await message.edit(content=text)
         except Exception as exc:

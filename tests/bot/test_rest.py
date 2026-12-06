@@ -183,3 +183,80 @@ def test_send_reports_transport_errors():
         raise OSError("network down")
     ok, detail = rest.send("tok", "123", "x", opener=broken)
     assert not ok and "network down" in detail
+
+
+def test_discord_posts_link_the_diagnostics_reference_without_a_preview_card():
+    # A failure report's Reference: link unfurled the docs site's generic
+    # card under the error on Discord. The masked link stays clickable;
+    # <url> tells Discord not to preview it.
+    from print_handy import diagnostics
+    line = diagnostics.reference_line("PH_INTAKE_PROGRAMMING")
+    url = diagnostics.docs_url_for("PH_INTAKE_PROGRAMMING")
+    [piece] = rest.discord_chunks("Stopped.\n" + line)
+    assert piece == f"Stopped.\nReference: [PH_INTAKE_PROGRAMMING](<{url}>)"
+    # Other links and every other platform's chunks are left alone.
+    other = "[model](https://www.printables.com/model/1)"
+    assert rest.discord_chunks(other) == [other]
+    assert rest.chunks(line) == [line]
+    assert rest.discord_chunks(f"[x](<{url}>)") == [f"[x](<{url}>)"]  # already quiet: unchanged
+
+
+def test_discord_rest_send_posts_the_quiet_reference_link():
+    from print_handy import diagnostics
+    url = diagnostics.docs_url_for("PH_INTAKE_PROGRAMMING")
+    opener = Opener()
+    ok, _ = rest.send("token", "123", "Stopped.\n" + diagnostics.reference_line("PH_INTAKE_PROGRAMMING"),
+                      opener=opener)
+    assert ok
+    assert json.loads(opener.requests[0].data)["content"].endswith(f"(<{url}>)")
+
+
+def test_discord_edit_text_never_cuts_a_docs_link_at_the_length_cap():
+    # The no-preview rewrite adds two characters; at the cap it must not
+    # push the link's closing characters past the limit (#2022 review).
+    from print_handy import diagnostics
+    line = diagnostics.reference_line("PH_INTAKE_PROGRAMMING")
+    url = diagnostics.docs_url_for("PH_INTAKE_PROGRAMMING")
+    quiet_line = f"Reference: [PH_INTAKE_PROGRAMMING](<{url}>)"
+
+    short = "x" * 10 + line
+    assert rest.discord_edit_text(short) == "x" * 10 + quiet_line  # fits: quiet
+
+    exact = "x" * (rest.LIMIT - len(line)) + line  # exactly at the cap
+    assert len(exact) == rest.LIMIT
+    out = rest.discord_edit_text(exact)
+    assert out == exact and out.endswith(")")  # whole, clickable link kept
+
+    over = line + "\n" + "y" * rest.LIMIT  # truncation is unavoidable
+    out = rest.discord_edit_text(over)
+    assert len(out) <= rest.LIMIT and out.startswith(quiet_line)
+    for text in (short, exact, over, "plain " * 500):
+        assert len(rest.discord_edit_text(text)) <= rest.LIMIT
+
+
+def test_discord_chunks_never_split_a_docs_link_across_messages():
+    # A docs link straddling the 2000-character boundary moves whole into
+    # the next message instead of being split (#2022 review).
+    from print_handy import diagnostics
+    line = diagnostics.reference_line("PH_INTAKE_PROGRAMMING")
+    url = diagnostics.docs_url_for("PH_INTAKE_PROGRAMMING")
+    quiet_link = f"[PH_INTAKE_PROGRAMMING](<{url}>)"
+    for offset in range(1, len(quiet_link)):
+        text = "x" * (rest.LIMIT - len("Reference: ") - offset) + line + " tail"
+        pieces = rest.discord_chunks(text)
+        assert all(len(piece) <= rest.LIMIT for piece in pieces)
+        assert any(quiet_link in piece for piece in pieces), offset
+        assert "".join(pieces) == rest.quiet_docs_links(text)
+
+
+def test_discord_edit_text_backs_a_straddling_cut_up_to_the_link_start():
+    # Over the cap, a cut that falls inside a docs link moves to the link's
+    # start, so the edit never ends in a broken partial link (#2022 review).
+    from print_handy import diagnostics
+    line = diagnostics.reference_line("PH_INTAKE_PROGRAMMING")
+    for offset in range(1, len(line)):
+        prefix = "x" * (rest.LIMIT - offset)
+        out = rest.discord_edit_text(prefix + line + "y" * 50)
+        assert len(out) <= rest.LIMIT
+        assert "](" not in out or out.endswith(">)"), offset
+        assert "[PH_" not in out or "PH_INTAKE_PROGRAMMING](<" in out, offset
