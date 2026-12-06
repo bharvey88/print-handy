@@ -24,6 +24,14 @@ UNKNOWN = print_stats.UNKNOWN
 
 CSS = """
 .data-page .dp-years { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0 0 1rem; }
+.data-page .data-filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin: 0 0 1rem; }
+.data-page .data-filter-bar .dp-years { margin: 0; }
+.data-page .data-filter-bar form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin: 0; }
+.data-page .data-filter-bar select { min-height: 2.75rem; }
+.data-page .dp-list .basis-full { flex-basis: 100%; }
+""" + "\n".join(
+    f".data-page .dp-bar > i.w-{n} {{ width: {n}%; }}" for n in range(101)
+) + """
 .data-page .dp-years a {
   padding: 0.3rem 0.75rem; border: 1px solid var(--color-line); border-radius: var(--radius-pill);
   color: var(--color-ink); text-decoration: none; font-size: var(--text-sm);
@@ -169,17 +177,35 @@ def _name(label, fallback="Not recorded"):
 
 # --------------------------------------------------------------- sections
 
-def year_switcher(payload):
+def _bar(percent, *, full=False):
+    """A share bar. Width is a class, never an inline style."""
+    n = max(0, min(100, int(round(percent))))
+    extra = " basis-full" if full else ""
+    return f'<div class="dp-bar{extra}" aria-hidden="true"><i class="w-{n}"></i></div>'
+
+
+def year_switcher(payload, *, path="/data", extra=None):
     """Links to all time and each recorded year, the current choice marked."""
     years = payload.get("years_available") or []
     if not years:
         return ""
+    kept = {key: value for key, value in (extra or {}).items() if value not in (None, "")}
     current = payload.get("year")
-    links = ['<a href="/data"' + (' aria-current="page"' if current is None else "")
+
+    def href(year=None):
+        query = dict(kept)
+        if year is not None:
+            query["year"] = year
+        if not query:
+            return path
+        return f"{path}?{urlencode(query)}"
+
+    links = ['<a href="' + _esc(href()) + '"'
+             + (' aria-current="page"' if current is None else "")
              + ">All time</a>"]
     for year in reversed(years):
         mark = ' aria-current="page"' if current == year else ""
-        links.append(f'<a href="/data?{urlencode({"year": year})}"{mark}>{_esc(year)}</a>')
+        links.append(f'<a href="{_esc(href(year))}"{mark}>{_esc(year)}</a>')
     return f'<nav class="dp-years data-year-nav" aria-label="Choose a year">{"".join(links)}</nav>'
 
 
@@ -281,8 +307,7 @@ def highlights(payload):
             items.append(
                 f'<li><span class="t">{_esc(_name(label, "Source not recorded"))}</span>'
                 f'<span class="m">{_esc(print_stats.plural(count, "print"))} · {share}%</span>'
-                f'<span class="dp-bar" style="flex-basis:100%" aria-hidden="true">'
-                f'<i style="width:{share}%"></i></span></li>')
+                f'{_bar(share, full=True)}</li>')
         parts.append('<h3>Where your prints came from</h3>'
                      f'<ul class="dp-list">{"".join(items)}</ul>')
     popular = [entry for entry in
@@ -312,7 +337,7 @@ def trend(payload, months=6):
         width = 0 if rate is None else round(rate * 100)
         rows.append(
             f'<div class="row"><span>{_esc(month_name(key))}</span>'
-            f'<div class="dp-bar" aria-hidden="true"><i style="width:{width}%"></i></div>'
+            f'{_bar(width)}'
             f'<span class="muted">{_esc(percent(rate))} of '
             f'{_esc(print_stats.plural(entry.get("prints", 0), "print"))}</span></div>')
     summary = _trend_sentence(monthly, keys)
@@ -366,7 +391,7 @@ def recent(payload):
         items.append(
             f'<li><span class="t">{_esc(row.get("title") or "Untitled print")}</span>'
             f'<span class="badge {tone}">{_esc(label)}</span>'
-            f'<span class="m" style="flex-basis:100%">{_esc(" · ".join(b for b in meta if b))}</span>'
+            f'<span class="m basis-full">{_esc(" · ".join(b for b in meta if b))}</span>'
             f"{why}</li>")
     return ('<section id="data-recent"><h2>Recent prints</h2>'
             f'<ul class="dp-list">{"".join(items)}</ul></section>')
@@ -393,7 +418,7 @@ def failures(payload):
                 + "".join(f"<p>{_esc(line)}</p>" for line in extra) + "</section>")
     items = []
     for entry in causes:
-        tip = f'<span class="m" style="flex-basis:100%">{_esc(entry["tip"])}</span>' if entry.get("tip") else ""
+        tip = f'<span class="m basis-full">{_esc(entry["tip"])}</span>' if entry.get("tip") else ""
         items.append(f'<li><span class="t">{_esc(entry["cause"])}</span>'
                      f'<span class="m">{_esc(print_stats.plural(entry["count"], "print"))}</span>'
                      f"{tip}</li>")
@@ -425,7 +450,7 @@ def printers(payload):
             f'<span class="muted">({round(row.get("prints", 0) * 100 / total)}% of all)</span></p>'
             f'<p>{_esc(percent(rate))} success'
             f'<span class="muted">, {row.get("failed", 0)} failed, {row.get("stopped", 0)} stopped</span></p>'
-            f'<div class="dp-bar" aria-hidden="true"><i style="width:{width}%"></i></div>'
+            f'{_bar(width)}'
             f'<p class="muted">{_esc(duration(row.get("seconds")))} printing · '
             f'{_esc(weight(row.get("filament_used_g")))} filament'
             + (f" · last print {_esc(last)}" if last else "") + "</p></section>")
@@ -491,9 +516,87 @@ def favorites(payload):
             f'<ul class="dp-list">{items}</ul></section>')
 
 
+def running_low(payload, *, form_token=""):
+    """Running low and the restock list (#1756, #1757). Cards, not a table."""
+    if "filament_forecast" not in (payload or {}):
+        return ""
+    block = payload.get("filament_forecast") or {}
+    if block.get("state") != "ok":
+        return ('<section id="data-running-low" class="card"><h2>Running low</h2>'
+                '<p>Spoolman is not set up, so there is no filament on hand to forecast '
+                'and nothing is shown as zero. <a href="/config?section=spools">Set up '
+                'Spoolman</a>.</p></section>')
+    rows = block.get("rows") or []
+    restock = block.get("restock") or {}
+    bits = ['<section id="data-running-low"><h2>Running low</h2>']
+    if not rows:
+        bits.append("<p>No spools and no recent filament use.</p>")
+    else:
+        bits.append('<div class="restock-cards">')
+        for row in rows:
+            held = "weight unknown" if row.get("on_hand_g") is None else f"{row['on_hand_g']} g on hand"
+            bits.append(
+                '<article class="card restock-card">'
+                f'<h3>{_esc(row.get("material"))} {_esc(row.get("color"))}</h3>'
+                f'<p>{_esc(held)}. {_esc(row.get("reason") or "")}</p>'
+                f'<p class="muted">Last 30 days {_esc(row.get("used_30_g"))} g · '
+                f'last 90 days {_esc(row.get("used_90_g"))} g'
+                + (' · running low' if row.get("low") else '')
+                + '</p></article>')
+        bits.append("</div>")
+    bits.append("<h2>Restock</h2>")
+    items = restock.get("rows") or []
+    if not items:
+        bits.append("<p>Nothing to restock from the current forecast.</p>")
+    else:
+        bits.append('<div class="restock-cards">')
+        for row in items:
+            qty = "quantity unknown" if row.get("suggest_g") is None else f"{row['suggest_g']} g"
+            price = ("price unknown" if row.get("price_per_kg") is None
+                     else f"{row['price_per_kg']} per kg")
+            link = (f' <a href="{_esc(row["purchase_url"])}">Purchase link</a>'
+                    if row.get("purchase_url") else "")
+            flags = []
+            if row.get("ordered"):
+                flags.append("ordered")
+            if row.get("pinned"):
+                flags.append("pinned")
+            if row.get("low"):
+                flags.append("running low")
+            form = ""
+            if form_token:
+                form = (
+                    '<form method="post" action="/data/restock">'
+                    f'<input type="hidden" name="_csrf" value="{_esc(form_token)}">'
+                    f'<input type="hidden" name="material" value="{_esc(row.get("material"))}">'
+                    f'<input type="hidden" name="color" value="{_esc(row.get("color"))}">'
+                    '<button type="submit" name="action" value="ordered">Mark ordered</button> '
+                    '<button type="submit" name="action" value="clear">Clear ordered</button> '
+                    '<button type="submit" name="action" value="pin">Pin</button></form>')
+            bits.append(
+                '<article class="card restock-card">'
+                f'<h3>{_esc(row.get("material"))} {_esc(row.get("color"))}</h3>'
+                f'<p>{_esc(qty)}. {_esc(row.get("suggest_reason") or "")}</p>'
+                f'<p>{_esc(price)} ({_esc(row.get("price_source") or "price unknown")}).{link}</p>'
+                + (f'<p class="muted">{_esc(", ".join(flags))}</p>' if flags else "")
+                + form + "</article>")
+        bits.append("</div>")
+    total = restock.get("total")
+    label = restock.get("total_label") or "partial"
+    shown = "price unknown" if total is None else f"{total:.2f}"
+    bits.append(f'<p>Total {shown} ({_esc(label)}). {_esc(restock.get("currency_note") or "")}</p>')
+    bits.append('<p><a href="/data/restock.csv">Download CSV</a></p></section>')
+    return "".join(bits)
+
+
 def render_sections(payload):
-    """The everyday part of the Data tab as HTML, from an ``/api/data`` payload."""
-    parts = [year_switcher(payload)]
+    """The everyday part of the Data tab as HTML, from an ``/api/data`` payload.
+
+    The period switcher lives in the page's one filter bar
+    (:func:`print_handy.webui.data._filter_form`), not here, so the
+    page does not offer the year twice.
+    """
+    parts = []
     if not payload.get("total_prints"):
         parts.append(empty_state(payload))
         return "".join(parts)

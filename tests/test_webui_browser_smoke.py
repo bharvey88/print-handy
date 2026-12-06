@@ -366,7 +366,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertTrue(self.page.url.endswith("/config?section=camera"), self.page.url)
         self.assertEqual(self.page.locator(
             '.config-tabs a[data-section="camera"]').get_attribute("aria-current"), "page")
-        self.assertEqual(self.page.locator("#field-search").count(), 0)
+        self.assertEqual(self.page.locator("#field-search").count(), 1)
 
     def _is_expected_refusal(self, url):
         return self._expected_settings_refusal and url == self.base + "/config/field"
@@ -397,6 +397,10 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
 
         self.page.locator('.config-tabs a[data-section="camera"]').click()
         sensitivity = self.page.locator('input[name="visual_watch.sensitivity"]')
+        # Sensitivity is an advanced field: it sits in the closed
+        # "Show advanced settings" disclosure until that is opened.
+        self.page.locator('details.advanced-settings:has(input[name="visual_watch.sensitivity"])'
+                          ' > summary').click()
         self._expected_settings_refusal = True
         try:
             with self.page.expect_response(lambda response: self._is_expected_refusal(response.url)
