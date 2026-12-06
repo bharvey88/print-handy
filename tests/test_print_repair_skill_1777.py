@@ -296,3 +296,180 @@ def test_the_image_build_context_keeps_the_skill():
             hit = [p for p in prefixes if fnmatch.fnmatchcase(p, pattern)
                    or (pattern.startswith('**/') and fnmatch.fnmatchcase(p.rsplit('/', 1)[-1], bare))]
             assert not hit, (name, pattern)
+
+
+def _cantilever_mesh(*, negative_x=False, z_bottom=20.0, z_top=24.0):
+    """L-shaped bracket with a 10 mm horizontal shelf cantilever."""
+    if not negative_x:
+        wall = box(0, 0, 0, 10, 20, 30)
+        shelf_csg = box(9.85, 0, z_bottom, 20, 20, z_top)
+    else:
+        wall = box(10, 0, 0, 20, 20, 30)
+        shelf_csg = box(0, 0, z_bottom, 10.15, 20, z_top)
+    return wall, shelf_csg
+
+
+def test_gusset_45_and_fill_under_lip_refuse_without_writing_when_openscad_missing(workspace, monkeypatch):
+    import shutil
+    monkeypatch.setattr(shutil, 'which', lambda _name: None)
+    src = workspace / 'source' / 'floating.stl'
+    support_clearance._write_binary_stl(
+        src, np.concatenate((box(0, 0, 0, 10, 10, 10), box(20, 0, 5, 28, 10, 9))))
+    before = src.read_bytes()
+    before_files = sorted(p.relative_to(workspace).as_posix() for p in workspace.rglob('*'))
+    session = print_repair.Session(workspace)
+
+    g = session.run('gusset_45', {
+        'mesh': 'source/floating.stl', 'overhang_region': [20, 0, 28, 10], 'wall_x': 20})
+    assert g['ok'] is False and 'openscad' in g['error'] and 'nothing was changed' in g['error']
+
+    f = session.run('fill_under_lip', {
+        'mesh': 'source/floating.stl', 'region': [20, 0, 28, 10]})
+    assert f['ok'] is False and 'openscad' in f['error'] and 'nothing was changed' in f['error']
+    assert src.read_bytes() == before
+    assert sorted(p.relative_to(workspace).as_posix() for p in workspace.rglob('*')) == before_files
+
+
+def test_gusset_45_and_fill_under_lip_refuse_bad_inputs(workspace):
+    session = print_repair.Session(workspace)
+    before_files = sorted(p.relative_to(workspace).as_posix() for p in workspace.rglob('*'))
+
+    bad_wall = session.run('gusset_45', {
+        'mesh': 'source/part.stl', 'overhang_region': [0, 0, 10, 10], 'wall_x': 5})
+    assert bad_wall['ok'] is False and 'nothing was changed' in bad_wall['error']
+
+    no_lip = session.run('fill_under_lip', {
+        'mesh': 'source/part.stl', 'region': [50, 50, 60, 60]})
+    assert no_lip['ok'] is False and 'nothing was changed' in no_lip['error']
+
+    open_src = workspace / 'source' / 'open.stl'
+    solid = box(0, 0, 0, 10, 10, 10)
+    support_clearance._write_binary_stl(open_src, solid[:-1])
+    bad_open = session.run('gusset_45', {
+        'mesh': 'source/open.stl', 'overhang_region': [10, 0, 20, 10], 'wall_x': 10})
+    assert bad_open['ok'] is False and 'nothing was changed' in bad_open['error']
+    assert sorted(p.relative_to(workspace).as_posix() for p in workspace.rglob('*') if p != open_src) == before_files
+
+
+def _needs_openscad():
+    import shutil
+    return pytest.mark.skipif(not shutil.which('openscad'), reason='openscad not installed')
+
+
+@_needs_openscad()
+def test_gusset_45_eliminates_cantilever_overhang_and_keeps_source(workspace):
+    wall, shelf_csg = _cantilever_mesh()
+    src = workspace / 'source' / 'bracket.stl'
+    tris, err = tools._union_added_solid(wall, shelf_csg)
+    assert err is None and tris is not None
+    support_clearance._write_binary_stl(src, tris)
+    before = src.read_bytes()
+    session = print_repair.Session(workspace)
+    before_ov = session.run('overhang_scan', {'mesh': 'source/bracket.stl', 'layer_mm': 0.2})
+    assert before_ov['ok'] and before_ov['result']['overhang_count'] >= 1
+
+    reply = session.run('gusset_45', {
+        'mesh': 'source/bracket.stl',
+        'overhang_region': [10, 0, 20, 20],
+        'wall_x': 10,
+    })
+    assert reply['ok'], reply
+    result = reply['result']
+    assert result['ok'] is True
+    assert result['volume_added_mm3'] > 400
+    made = workspace / result['new_mesh']
+    assert made.is_file() and made.resolve() != src.resolve()
+    assert src.read_bytes() == before
+
+    assert session.run('watertight', {'mesh': result['new_mesh']})['result']['watertight'] is True
+    assert session.run('bodies', {'mesh': result['new_mesh']})['result']['count'] == 1
+    assert session.run('overhang_scan', {'mesh': result['new_mesh'], 'layer_mm': 0.2})['result']['overhang_count'] == 0
+    assert tools.UNAVAILABLE_REPAIRS == frozenset()
+    assert 'gusset_45' in {item['function']['name'] for item in tools.openai_tools()}
+
+
+@_needs_openscad()
+def test_gusset_45_low_cantilever_and_negative_x(workspace):
+    wall, shelf_csg = _cantilever_mesh(negative_x=True, z_bottom=4.0, z_top=8.0)
+    src = workspace / 'source' / 'neg_bracket.stl'
+    tris, err = tools._union_added_solid(wall, shelf_csg)
+    assert err is None and tris is not None
+    support_clearance._write_binary_stl(src, tris)
+    session = print_repair.Session(workspace)
+    reply = session.run('gusset_45', {
+        'mesh': 'source/neg_bracket.stl',
+        'overhang_region': [0, 0, 10, 20],
+        'wall_x': 10,
+    })
+    assert reply['ok'], reply
+    out = workspace / reply['result']['new_mesh']
+    out_tris = support_clearance._stl_tris(out)
+    assert float(out_tris[:, :, 2].min()) == pytest.approx(0.0, abs=1e-4)
+    assert session.run('bodies', {'mesh': reply['result']['new_mesh']})['result']['count'] == 1
+    assert session.run('overhang_scan', {'mesh': reply['result']['new_mesh'], 'layer_mm': 0.2})['result']['overhang_count'] == 0
+
+
+@_needs_openscad()
+def test_fill_under_lip_attached_and_floating(workspace):
+    wall = box(0, 0, 0, 10, 20, 12)
+    lip_csg = box(9.85, 0, 5, 22, 20, 9)
+    tris, err = tools._union_added_solid(wall, lip_csg)
+    assert err is None and tris is not None
+    src = workspace / 'source' / 'lip.stl'
+    support_clearance._write_binary_stl(src, tris)
+    before = src.read_bytes()
+    session = print_repair.Session(workspace)
+    reply = session.run('fill_under_lip', {'mesh': 'source/lip.stl', 'region': [10, 0, 22, 20]})
+    assert reply['ok'], reply
+    result = reply['result']
+    assert result['volume_added_mm3'] > 500
+    assert src.read_bytes() == before
+    assert session.run('watertight', {'mesh': result['new_mesh']})['result']['watertight'] is True
+    assert session.run('bodies', {'mesh': result['new_mesh']})['result']['count'] == 1
+    assert session.run('overhang_scan', {'mesh': result['new_mesh'], 'layer_mm': 0.2})['result']['overhang_count'] == 0
+    assert 'fill_under_lip' in {item['function']['name'] for item in tools.openai_tools()}
+
+    floating = workspace / 'source' / 'floating_lip.stl'
+    support_clearance._write_binary_stl(floating, np.concatenate((box(0, 0, 0, 8, 8, 8), box(20, 0, 5, 28, 8, 9))))
+    f_reply = session.run('fill_under_lip', {'mesh': 'source/floating_lip.stl', 'region': [20, 0, 28, 8]})
+    assert f_reply['ok'], f_reply
+    assert session.run('island_scan', {'mesh': f_reply['result']['new_mesh'], 'layer_mm': 0.2})['result']['island_count'] == 0
+    assert session.run('overhang_scan', {'mesh': f_reply['result']['new_mesh'], 'layer_mm': 0.2})['result']['overhang_count'] == 0
+
+
+def test_union_refuses_a_repair_solid_that_does_not_join_the_part(monkeypatch, tmp_path):
+    # Watertight is not enough (#2019 review): a repair solid that misses the
+    # part unions into a separate body. The union must not add a body, so a
+    # disconnected result is refused and an attached one is accepted, also
+    # when the source already has a separate solid of its own.
+    import shutil
+    import subprocess
+    part = box(0, 0, 0, 10, 10, 10)
+    other = box(40, 0, 0, 50, 10, 10)
+    attached = box(0, 0, 0, 20, 10, 10)  # the part grown by the repair: one body
+    floating = box(20, 0, 5, 28, 10, 9)  # a repair that never touches the part
+    outputs = []
+
+    def fake_openscad(cmd, **kwargs):
+        out = cmd[cmd.index('-o') + 1]
+        support_clearance._write_binary_stl(out, outputs.pop(0))
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+
+    monkeypatch.setattr(shutil, 'which', lambda _name: '/usr/bin/openscad')
+    monkeypatch.setattr(subprocess, 'run', fake_openscad)
+
+    outputs.append(np.concatenate((part, floating)))
+    merged, err = tools._union_added_solid(part, floating)
+    assert merged is None and 'did not connect' in err and 'nothing was changed' in err
+
+    outputs.append(attached)
+    merged, err = tools._union_added_solid(part, box(10, 0, 0, 20, 10, 10))
+    assert err is None and tools._body_count(merged) == 1
+
+    outputs.append(np.concatenate((attached, other)))  # two bodies in, two out
+    merged, err = tools._union_added_solid(np.concatenate((part, other)), box(10, 0, 0, 20, 10, 10))
+    assert err is None and tools._body_count(merged) == 2
+
+    outputs.append(np.concatenate((part, other, floating)))  # two in, three out
+    merged, err = tools._union_added_solid(np.concatenate((part, other)), floating)
+    assert merged is None and 'did not connect' in err
