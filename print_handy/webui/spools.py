@@ -1103,7 +1103,9 @@ def render_spools_page(view, *, form_token, notice=None, error=None, proposed=No
     else:
         toggle = ""
     spool_cards = _spool_cards(view, form_token, pid, empty_slot_options, show_archived=show_archived)
-    parts.append("<h2>Spools</h2>" + (f"<p>{toggle}</p>" if toggle else ""))
+    parts.append("<h2>Spools</h2>"
+                 "<p class=\"help\">Loaded spools stay on the cards above. This list is the shelf.</p>"
+                 + (f"<p>{toggle}</p>" if toggle else ""))
     if spool_cards:
         parts.append(f'<div class="sp-grid">{"".join(spool_cards)}</div>')
     else:
@@ -1113,36 +1115,6 @@ def render_spools_page(view, *, form_token, notice=None, error=None, proposed=No
         parts.append(f"<h2>Conflicts</h2><ul>{items}</ul>"
                      "<p>Run the sync below to have the conflict named and the "
                      "slot state converged from Spoolman.</p>")
-    parts.append("<h2>Assign a spool to a slot</h2>")
-    if shelf_options:
-        parts.append(_form(form_token, pid, "assign",
-                           f'<label>Slot <select name="slot" required>'
-                           f'{_options(empty_slot_options, placeholder="Choose an empty slot")}</select></label> '
-                           f'<label>Spool <select name="spool_id" required>'
-                           f'{_options(shelf_options, placeholder="Choose a spool")}</select></label> '
-                           '<button type="submit">Assign</button>'
-                           "<p>A spool already in the slot goes back on the shelf.</p>"))
-    else:
-        parts.append("<p>Nothing on the shelf to assign. Add a spool below first.</p>")
-    parts.append("<h2>Swap two slots</h2>")
-    if len(loaded_slot_options) >= 1 and len(slot_options) >= 2:
-        parts.append(_form(form_token, pid, "swap",
-                           f'<label>First slot <select name="slot_a">{_options(loaded_slot_options)}</select></label> '
-                           f'<label>Second slot <select name="slot_b" required>{_options(slot_options, placeholder="Choose a slot")}</select></label> '
-                           '<button type="submit">Swap</button>',
-                           attrs='data-confirm="Swap the spools in these two slots?"'))
-    else:
-        parts.append("<p>No loaded slot to swap yet.</p>")
-    parts.append("<h2>Unassign a slot</h2>")
-    if loaded_slot_options:
-        parts.append(_form(form_token, pid, "unassign",
-                           f'<label>Slot <select name="slot">{_options(loaded_slot_options)}</select></label> '
-                           '<button type="submit">Unassign</button>'
-                           "<p>The spool goes back on the shelf.</p>",
-                           attrs='data-confirm="Unassign this slot? '
-                                 'Its spool goes back on the shelf."'))
-    else:
-        parts.append("<p>No slot has a spool to unassign.</p>")
     from ..core import spool_canon
     known_brands = sorted({b for b in (s.get("brand") for s in view["spools"])
                            if spool_canon.canonical_brand(b)}, key=str.casefold)
@@ -1168,9 +1140,39 @@ def render_spools_page(view, *, form_token, notice=None, error=None, proposed=No
                        "<p>Material is picked by type, then kind (PLA, PLA+, Silk, Matte). "
                        "A brand or color that is not in the list needs Other, the typed value, "
                        "and the Add new values box ticked.</p>"))
-    parts.append("<h2>Edit a spool's Spoolman record</h2>")
+    tools = ["<h2>Assign a spool to a slot</h2>"]
+    if shelf_options:
+        tools.append(_form(form_token, pid, "assign",
+                           f'<label>Slot <select name="slot" required>'
+                           f'{_options(empty_slot_options, placeholder="Choose an empty slot")}</select></label> '
+                           f'<label>Spool <select name="spool_id" required>'
+                           f'{_options(shelf_options, placeholder="Choose a spool")}</select></label> '
+                           '<button type="submit">Assign</button>'
+                           "<p>A spool already in the slot goes back on the shelf.</p>"))
+    else:
+        tools.append("<p>Nothing on the shelf to assign.</p>")
+    tools.append("<h2>Swap two slots</h2>")
+    if len(loaded_slot_options) >= 1 and len(slot_options) >= 2:
+        tools.append(_form(form_token, pid, "swap",
+                           f'<label>First slot <select name="slot_a">{_options(loaded_slot_options)}</select></label> '
+                           f'<label>Second slot <select name="slot_b" required>{_options(slot_options, placeholder="Choose a slot")}</select></label> '
+                           '<button type="submit">Swap</button>',
+                           attrs='data-confirm="Swap the spools in these two slots?"'))
+    else:
+        tools.append("<p>No loaded slot to swap yet.</p>")
+    tools.append("<h2>Unassign a slot</h2>")
+    if loaded_slot_options:
+        tools.append(_form(form_token, pid, "unassign",
+                           f'<label>Slot <select name="slot">{_options(loaded_slot_options)}</select></label> '
+                           '<button type="submit">Unassign</button>'
+                           "<p>The spool goes back on the shelf.</p>",
+                           attrs='data-confirm="Unassign this slot? '
+                                 'Its spool goes back on the shelf."'))
+    else:
+        tools.append("<p>No slot has a spool to unassign.</p>")
+    tools.append("<h2>Edit a spool's Spoolman record</h2>")
     if all_options:
-        parts.append(_form(form_token, pid, "edit",
+        tools.append(_form(form_token, pid, "edit",
                            f'<label>Spool <select name="spool_id">{_options(all_options)}</select></label> '
                            f'<label>Color name {_known_select("name", color_values, blank="(unchanged)", other_label="Other color…")}</label> '
                            f'<label>Material {_material_select("material", required=False, blank="(unchanged)")}</label> '
@@ -1187,15 +1189,15 @@ def render_spools_page(view, *, form_token, notice=None, error=None, proposed=No
                            "brand live on the filament record, so every spool of that "
                            "filament type shows the change.</p>"))
     else:
-        parts.append("<p>There are no spools to edit.</p>")
-    parts.append("<h2>Sync</h2>")
-    parts.append(_form(form_token, pid, "sync",
+        tools.append("<p>There are no spools to edit.</p>")
+    tools.append("<h2>Sync</h2>")
+    tools.append(_form(form_token, pid, "sync",
                        '<button type="submit" data-busy="Syncing…">Sync spools from Spoolman</button>'
                        "<p>Reconciles the slot state with Spoolman and the printer, "
                        "the same reconciliation the chat sync runs.</p>"))
-    parts.append("<h2>Add spools from a purchase link</h2>")
+    tools.append("<h2>Add spools from a purchase link</h2>")
     if purchase_ready:
-        parts.append(_form(form_token, pid, "purchase_propose",
+        tools.append(_form(form_token, pid, "purchase_propose",
                            '<label>Product or order link <input name="url" size="60"></label> '
                            '<button type="submit" data-busy="Reading the purchase…">Read the purchase</button>'
                            "<p>The proposed spools are shown before anything is created.</p>"))
@@ -1203,14 +1205,16 @@ def render_spools_page(view, *, form_token, notice=None, error=None, proposed=No
             lines = "".join(f"<li>{esc(purchase_intake.line_text(line))}</li>"
                             for line in proposed)
             hidden = esc(json.dumps(proposed))
-            parts.append(
+            tools.append(
                 f"<p>Here is what was read from that purchase:</p><ul>{lines}</ul>"
                 + _form(form_token, pid, "purchase_create",
                         f'<input type="hidden" name="purchase_lines" value="{hidden}">'
                         '<button type="submit" data-busy="Creating…">Create these spools</button>'
                         "<p>Nothing is created until you press Create.</p>"))
     else:
-        parts.append(f"<p>{esc(NO_AI_REASON)}</p>")
+        tools.append(f"<p>{esc(NO_AI_REASON)}</p>")
+    parts.append(shell.render_disclosure(
+        "More spool tools", "".join(tools), open=bool(error or proposed is not None)))
     return _page(f"spools — {view.get('name') or pid}",
                  f'<div class="spools-page">{"".join(parts)}</div>',
                  theme=theme, head_extra=f"<style>{CSS}</style>")

@@ -253,6 +253,15 @@ details.disclosure[open] > summary { margin-bottom: var(--space-3); }
 button:disabled { opacity: 0.55; cursor: default; }
 .error { color: var(--color-bad); }
 .chat-log { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 0.75rem; }
+.chat-app { display: flex; flex-direction: column; gap: 0.5rem; min-height: calc(100dvh - 16rem); }
+.chat-thread {
+  flex: 1 1 auto; overflow-y: auto; min-height: 12rem;
+  max-height: calc(100dvh - 18rem);
+  border: 1px solid var(--color-line); border-radius: var(--radius-card);
+  background: var(--color-bg); padding: 0.25rem 0.75rem 0.75rem;
+}
+.chat-thread .chat-log { margin: 0.75rem 0; }
+.chat-thread:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .chat-msg { max-width: 46rem; border: 1px solid var(--color-line); border-radius: var(--radius-card);
   padding: 0.625rem 0.875rem; background: var(--color-surface); }
 .chat-msg.chat-op { justify-self: end; background: var(--color-bg); border-color: var(--color-accent); }
@@ -307,7 +316,30 @@ form.printer-add:has(option[data-connection="bambulab_lan"]:checked) .bambu-only
 .dash-health .stat { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-card); padding: 0.75rem 1rem; }
 .dash-health .stat .v { font-size: 1.25rem; font-weight: 600; }
 .dash-top { display: flex; flex-wrap: wrap; gap: 1rem; }
-.chat-composer { position: sticky; bottom: 0; z-index: 2; background: var(--color-bg); padding-top: 0.5rem; }
+.chat-composer {
+  display: flex; gap: 0.5rem; align-items: flex-end;
+  position: sticky; bottom: 0; z-index: 2; margin: 0; padding: 0.5rem 0;
+  background: var(--color-bg);
+}
+.chat-composer .field { flex: 1 1 auto; margin: 0; min-width: 0; }
+.chat-composer button { flex: 0 0 auto; }
+.chat-list {
+  display: flex; gap: 0.375rem; overflow-x: auto; margin: 0 0 0.75rem; padding-bottom: 0.25rem;
+}
+.chat-list form.inline { margin: 0; flex: 0 0 auto; }
+.chat-list button[aria-current="true"] { background: var(--color-ink); color: var(--color-bg); }
+.cost-hero {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.75rem; margin: 0 0 1rem;
+}
+.cost-hero .v { font-size: 1.75rem; font-weight: 600; line-height: 1.1; }
+.cost-hero .s { color: var(--color-muted); font-size: 0.8125rem; margin-top: 0.25rem; }
+.brand .mark {
+  width: 2.25rem; height: 2.25rem; border-radius: var(--radius-card); display: block;
+}
+.restock-card.low { border-color: var(--color-warn); }
+.file-card > h2 { margin-top: 0; }
+.file-card > .muted { margin-top: 0; }
 nav.config-tabs { flex-wrap: nowrap; overflow-x: auto; }
 .config-save { position: sticky; bottom: 0; z-index: 3; background: var(--color-bg); padding: 0.75rem 0; }
 .restock-cards { display: grid; gap: 0.75rem; }
@@ -727,7 +759,7 @@ def _header(path, theme, nav=None):
         items.append(f'<a href="{target}"{" class=\"active\"" if active else ""}>'
                      f"{_esc(label)}</a>")
     return ('<header class="site"><div class="wrap">'
-            '<div class="brand"><span class="tile" aria-hidden="true">PH</span>'
+            '<div class="brand"><img class="mark" src="/static/icon-64.png" width="36" height="36" alt="">'
             f'<div><div class="name">Print Handy</div>'
             f'<div class="sub">{_esc(__version__)}</div></div></div>'
             '<nav class="header-quicklinks" aria-label="Quick links">'

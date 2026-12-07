@@ -34,7 +34,8 @@ POLL_SCRIPT = (
     "<script>(function(){var seq=__SEQ__,wait=" + str(POLL_FAST_MS) + ";"
     "function apply(html){var doc=new DOMParser().parseFromString(html,'text/html');"
     "var next=doc.getElementById('live-region');var cur=document.getElementById('live-region');"
-    "if(next&&cur){cur.replaceWith(document.importNode(next,true));}}"
+    "if(next&&cur){cur.replaceWith(document.importNode(next,true));"
+    "if(window.printHandyPinChat)window.printHandyPinChat(false);}}"
     "function pull(){fetch('/chat/live',{credentials:'same-origin',cache:'no-store'})"
     ".then(function(r){return r.text();}).then(apply).catch(function(){});}"
     "function tick(){fetch('/chat/state',{credentials:'same-origin',cache:'no-store'})"
@@ -48,6 +49,17 @@ POLL_SCRIPT = (
     "es.addEventListener('chat',function(){tick();});"
     "es.addEventListener('resync',function(){pull();});}catch(e){}"
     "setTimeout(tick,wait);})();</script>")
+
+
+# The thread scrolls on its own. scrollIntoView moved the whole page and
+# hid the composer; the newest row stays in the thread instead (#1763).
+PIN_SCRIPT = (
+    "<script>(function(){var box=document.getElementById('chat-thread');"
+    "if(!box)return;var stick=true;"
+    "function near(){return box.scrollHeight-box.scrollTop-box.clientHeight<80;}"
+    "function pin(force){if(force||stick)box.scrollTop=box.scrollHeight;}"
+    "box.addEventListener('scroll',function(){stick=near();});"
+    "window.printHandyPinChat=pin;pin(true);})();</script>")
 
 
 def poll_script(seq, state_path="/chat/state"):
@@ -179,14 +191,11 @@ def render_chat_page(service, *, form_token, notice=None, error=None,
             designs_module.catalog_rows(active_design["data"]),
             theme=theme, nav=nav, workshop=active_design["workshop"],
             form_token=form_token, notice=notice, error=error, route="/chat")
+    parts.append(_conversation_list(conversations, form_token))
+    parts.append('<div class="chat-app">')
+    parts.append('<div class="chat-thread" id="chat-thread" tabindex="-1">')
     parts.append(render_live_region(service, form_token=form_token))
-    if pending:
-        parts.append(f'<noscript><meta http-equiv="refresh" content="{REFRESH_SECONDS}"></noscript>')
-    if pending or prompts:
-        seq = entries[-1]["seq"] if entries else 0
-        parts.append(poll_script(seq))
-    parts.append('<script>var live=document.getElementById("live-region");'
-                 'if(live&&live.lastElementChild){live.lastElementChild.scrollIntoView();}</script>')
+    parts.append("</div>")
     parts.append(
         '<form method="post" action="/chat" class="chat-composer">'
         f'<input type="hidden" name="_csrf" value="{_esc(form_token)}">'
@@ -195,24 +204,19 @@ def render_chat_page(service, *, form_token, notice=None, error=None,
         + (f'value="{_esc(prefill_text(prefill))}" autofocus ' if prefill_text(prefill) else "")
         + 'placeholder="A model link, or describe a design"></div>'
         '<button type="submit" class="accent">Send</button></form>')
-    parts.append(_conversation_list(conversations, form_token))
-    # Attaching a model here starts a print intake, the same submit a
-    # file dropped in chat uses. Editing a part is the other form.
-    parts.append(
+    parts.append("</div>")
+    # Attaching a model starts a print intake. Editing a part is the
+    # other form, and it stays an explicit action. Both sit under one
+    # disclosure so a long transcript still leaves the composer in view.
+    parts.append(shell.render_disclosure(
+        "Attach a file",
         '<form method="post" action="/chat/attach" '
         'enctype="multipart/form-data" class="chat-attach">'
         f'<input type="hidden" name="_csrf" value="{_esc(form_token)}">'
         '<div class="field"><label for="c-attach">Attach a model to print '
         '(.stl or .3mf)</label>'
         '<input id="c-attach" type="file" name="file" accept=".stl,.3mf"></div>'
-        '<button type="submit">Start print intake</button></form>')
-    # Upload a part to edit it (#1721): the file rides a /print-design
-    # message into this chat, the same edit a dropped file starts on
-    # Discord. The change is optional — with none, the part is shown as
-    # it is and the next message here makes the change. (Uploading a
-    # file to print it, without editing, stays on the Upload and
-    # Workflow pages.)
-    parts.append(
+        '<button type="submit">Start print intake</button></form>'
         '<form method="post" action="/chat/upload" '
         'enctype="multipart/form-data" class="chat-upload">'
         f'<input type="hidden" name="_csrf" value="{_esc(form_token)}">'
@@ -224,7 +228,13 @@ def render_chat_page(service, *, form_token, notice=None, error=None,
         '(optional)</label>'
         '<input id="c-change" name="change" autocomplete="off" '
         'placeholder="make it 5 mm taller"></div>'
-        '<button type="submit" class="accent">Upload and edit</button></form>')
+        '<button type="submit" class="accent">Upload and edit</button></form>'))
+    if pending:
+        parts.append(f'<noscript><meta http-equiv="refresh" content="{REFRESH_SECONDS}"></noscript>')
+    if pending or prompts:
+        seq = entries[-1]["seq"] if entries else 0
+        parts.append(poll_script(seq))
+    parts.append(PIN_SCRIPT)
     return shell.page("chat", "".join(parts), path="/chat", theme=theme,
                       heading="Chat", nav=nav)
 

@@ -536,7 +536,7 @@ def running_low(payload, *, form_token=""):
         for row in rows:
             held = "weight unknown" if row.get("on_hand_g") is None else f"{row['on_hand_g']} g on hand"
             bits.append(
-                '<article class="card restock-card">'
+                f'<article class="card restock-card{" low" if row.get("low") else ""}">'
                 f'<h3>{_esc(row.get("material"))} {_esc(row.get("color"))}</h3>'
                 f'<p>{_esc(held)}. {_esc(row.get("reason") or "")}</p>'
                 f'<p class="muted">Last 30 days {_esc(row.get("used_30_g"))} g · '
@@ -574,7 +574,7 @@ def running_low(payload, *, form_token=""):
                     '<button type="submit" name="action" value="clear">Clear ordered</button> '
                     '<button type="submit" name="action" value="pin">Pin</button></form>')
             bits.append(
-                '<article class="card restock-card">'
+                f'<article class="card restock-card{" low" if row.get("low") else ""}">'
                 f'<h3>{_esc(row.get("material"))} {_esc(row.get("color"))}</h3>'
                 f'<p>{_esc(qty)}. {_esc(row.get("suggest_reason") or "")}</p>'
                 f'<p>{_esc(price)} ({_esc(row.get("price_source") or "price unknown")}).{link}</p>'

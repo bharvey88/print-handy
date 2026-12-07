@@ -198,6 +198,9 @@ def render_sliced_page(rows, *, theme=shell.DEFAULT_THEME, nav=None) -> str:
             groups.append([])
         groups[index[title]].append(row)
     for jobs in groups:
+        title = jobs[0]["title"]
+        count = len(jobs)
+        noun = "slice" if count == 1 else "slices"
         body = []
         for row in jobs:
             links = " ".join(
@@ -211,15 +214,19 @@ def render_sliced_page(rows, *, theme=shell.DEFAULT_THEME, nav=None) -> str:
                 report += (' <a href="/u1-feasibility/' + _esc(row['job_id'])
                            + '">U1 feasibility</a>')
             body.append((
-                (_esc(row["title"]), 'class="wrap-anywhere"'),
                 _esc(row["when"]),
                 _esc(_fmt_size(size)),
                 links,
                 report,
             ))
-        parts.append('<article class="card file-card">' + shell.render_table(
-            ("Model", "Sliced", "Size", ("Download", ""), ("Report", "")),
-            body) + "</article>")
+        parts.append(
+            '<article class="card file-card">'
+            f'<h2>{_esc(title)}</h2>'
+            f'<p class="muted">{count} {noun}</p>'
+            + shell.render_table(
+                ("Sliced", "Size", ("Download", ""), ("Report", "")),
+                body)
+            + "</article>")
     return shell.page("sliced", "".join(parts), path="/sliced",
                       theme=theme, heading="Sliced files", nav=nav)
 

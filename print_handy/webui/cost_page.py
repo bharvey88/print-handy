@@ -250,6 +250,13 @@ def render_cost_page(data, *, theme=shell.DEFAULT_THEME, form=None, result=None,
         sources = ", ".join(result.provenance.get("price_sources") or []) or "not recorded"
         body.append(
             '<section class="card cost-result" id="cost-result">'
+            '<p class="eyebrow">This print</p>'
+            '<div class="cost-hero">'
+            f'<div><div class="v">{cur} {result.cost_per_build:.2f}</div>'
+            '<div class="s">per build</div></div>'
+            f'<div><div class="v">{cur} {result.cost_per_part:.2f}</div>'
+            '<div class="s">per part</div></div>'
+            '</div>'
             "<h2>Result</h2>"
             + shell.render_table(("Line", "Amount"), breakdown_rows)
             + f"<p>Cost per gram: {cur} {detail.get('cost_per_gram') if detail.get('cost_per_gram') is not None else 'not available'}; "

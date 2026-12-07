@@ -110,7 +110,8 @@ def test_rendered_pages_use_table_helper_end_to_end():
             }
         ])
         assert 'data-table-helper="1"' in sliced_html
-        assert 'data-label="Model"' in sliced_html
+        assert "<h2>LongTitle.3mf</h2>" in sliced_html
+        assert 'data-label="Sliced"' in sliced_html
 
         fw_html = firmware_page.render_firmware_page(data)
         if "<table" in fw_html:
