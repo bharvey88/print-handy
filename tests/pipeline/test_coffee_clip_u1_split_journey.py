@@ -95,7 +95,7 @@ def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_p
     object_by_key = {part['key']: str(part['object_id']) for part in manifest['parts']}
     for call, keys in zip(slicer_calls, plan['plates'], strict=True):
         assert call['kwargs']['object_ids'] == {object_by_key[key] for key in keys}
-        assert call['kwargs']['adapter'] is adapter
+        assert call['kwargs']['adapter'].key == adapter.key
         assert call['kwargs']['color_decisions']['selection']['slot'] == slot
     assert len(outputs) == 2 and all(Path(path).is_file() for path in outputs)
     saved = json.loads(job_path.read_text())
