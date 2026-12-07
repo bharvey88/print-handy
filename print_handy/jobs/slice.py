@@ -1689,10 +1689,15 @@ def _slice_per_plate(job, job_path, src, manifest, decisions, view, plates, st, 
         artifacts.append({'slot': slot, 'plate_id': plate_id, 'binding_key': f'{plate_id}:{slot}', 'part_keys': keys,
                           'plate': str(plate), 'gcode': str(out), 'offline_check': check, 'plate_report': report,
                           'provenance': provenance, 'slice_config': [str(path) for path in configs]})
-    if not artifacts:
-        raise RuntimeError('every derived plate was refused: ' + '; '.join(
+    if refused:
+        # A split plan is one approved layout. Returning a partial set of verified
+        # plates would make it appear usable even though the plan as a whole failed.
+        # Keep the detailed per-plate refusal in the exception, but publish none.
+        raise RuntimeError('full-size split plan refused; no plates are publishable: ' + '; '.join(
             f"plate {r['plate_id']} slot {r['slot']}: {r['reason']}" for r in refused))
-    covered = sorted(k for row in artifacts + refused for k in row['part_keys'])
+    if not artifacts:
+        raise RuntimeError('full-size split plan produced no verified plates')
+    covered = sorted(k for row in artifacts for k in row['part_keys'])
     if covered != sorted(p['key'] for p in manifest['parts']):
         raise RuntimeError('per-plate output does not account for every source part')
     latest = json.loads(Path(job_path).read_text())
