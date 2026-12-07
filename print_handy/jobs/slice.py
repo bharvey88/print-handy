@@ -1771,9 +1771,22 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     if plan_scale < 1.0 and (reorientation_by_object or placement_by_object or any(shifts_by_plate)):
         raise RuntimeError('a scaled split plan may not carry reorientations, placements or shifts; '
                            'refusing to slice it')
-    bed_xy = [float(v) for v in (st.get('bed_mm') or [])[:2]]
-    bed_x = bed_xy[0] if bed_xy else float(st['bed_mm'][0])
-    bed_y = bed_xy[1] if len(bed_xy) > 1 else bed_x
+    # Physical printer state carries filament and telemetry, not the configured
+    # build volume. Resolve geometry from this job's selected roster entry so
+    # a secondary U1 with filament-only state cannot inherit the default printer.
+    from .. import settings
+    printer_id = _job_printer_id(job)
+    if not printer_id:
+        raise RuntimeError('full-size split plan has no bound printer id; geometry cannot be resolved safely')
+    configured = settings.view_for(printer_id)
+    printer_settings = configured.get('printer') or {}
+    raw_bed = printer_settings.get('bed_mm')
+    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 2:
+        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y build volume')
+    bed_x, bed_y = float(raw_bed[0]), float(raw_bed[1])
+    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y)):
+        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume')
+    st = {**st, **printer_settings, 'bed_mm': list(raw_bed)}
     view = _per_part_view(manifest, decisions)
     slots = sorted(set(_part_slots(view, manifest).values()))
     if len(slots) != 1:
