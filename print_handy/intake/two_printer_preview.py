@@ -1,6 +1,29 @@
 """Chat copy for a split assignment. Rendering never approves or starts a job."""
 from collections.abc import Mapping, Sequence
 
+from ..split_assignment import plan_two_printer_assignment
+
+
+def prepare_two_printer_offer(plates, printers, fit_proofs, compatibility_proofs,
+                              commissioning_proofs, readiness_proofs, *, now,
+                              fits_on_one_plate, printer_names):
+    """Return the exact proposed assignment and its copy, not an approval.
+
+    Callers must supply an explicit negative from the normal one-plate check.
+    An unknown verdict cannot justify offering a two-printer split.
+    """
+    if fits_on_one_plate is not False:
+        return None
+    plates = tuple(plates)
+    assignment = plan_two_printer_assignment(
+        plates, printers, fit_proofs, compatibility_proofs, commissioning_proofs,
+        readiness_proofs, now=now,
+    )
+    if assignment is None:
+        return None
+    text = two_printer_preview(assignment, [plate.plate_id for plate in plates], printer_names)
+    return (assignment, text) if text is not None else None
+
 
 def two_printer_preview(assignment: Mapping[str, str], plate_order: Sequence[str],
                         printer_names: Mapping[str, str]) -> str | None:

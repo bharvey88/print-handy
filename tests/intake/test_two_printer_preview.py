@@ -1,4 +1,22 @@
-from print_handy.intake.two_printer_preview import two_printer_preview
+from print_handy.intake.two_printer_preview import prepare_two_printer_offer, two_printer_preview
+from tests.test_split_assignment import NOW, PLATES, PRINTERS, evidence
+
+
+def test_offer_requires_a_known_one_plate_refusal_and_verified_assignment():
+    inputs = (PLATES, PRINTERS, *evidence())
+    names = {'printer-a': 'Printer A', 'printer-b': 'Printer B'}
+    for fits in (True, None):
+        assert prepare_two_printer_offer(*inputs, now=NOW, fits_on_one_plate=fits,
+                                         printer_names=names) is None
+    no_readiness = (*inputs[:-1], ())
+    assert prepare_two_printer_offer(*no_readiness, now=NOW, fits_on_one_plate=False,
+                                     printer_names=names) is None
+    offer = prepare_two_printer_offer(*inputs, now=NOW, fits_on_one_plate=False, printer_names=names)
+    assert offer is not None
+    assignment, text = offer
+    assert assignment == {'plate-a': 'printer-a', 'plate-b': 'printer-b'}
+    assert 'Printer A: Plate plate-a\nPrinter B: Plate plate-b' in text
+    assert text.endswith('Each printer needs its own bed-clear and start confirmation.')
 
 
 def test_preview_groups_each_plate_under_its_exact_destination():
