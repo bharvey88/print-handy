@@ -350,6 +350,25 @@ def test_generic_slice_refuses_multicolor_source(monkeypatch, tmp_path):
             jobs_cli.main()
 
 
+def test_u1_saved_full_size_split_is_explained_without_retry(monkeypatch, tmp_path):
+    from print_handy.core import slice_failure, worker_errors
+
+    job, _ = slice_job_rig(monkeypatch, tmp_path, "snapmaker.u1")
+    saved = json.loads(job.read_text())
+    saved["full_size_split_plan"] = {"plates": [["build:0"], ["build:1"]]}
+    job.write_text(json.dumps(saved))
+    with mock.patch.object(orca_adapter, "slice_model") as sliced:
+        with pytest.raises(RuntimeError) as exc:
+            jobs_slice.slice_job(job)
+        sliced.assert_not_called()
+    remote = worker_errors.decode(json.loads(json.dumps(worker_errors.encode(exc.value))))
+    explanation = slice_failure.explain(remote)
+    assert not explanation.retryable
+    assert "Snapmaker U1" in explanation.plain and "split" in explanation.plain
+    assert "single extruder" not in str(remote)
+    assert "one plate" in explanation.next_step
+
+
 def test_orca_adapter_skips_zmod_md5_for_generic(monkeypatch):
     adapter = use_model(monkeypatch, "klipper.generic")
     assert adapter.has_native_screen is False

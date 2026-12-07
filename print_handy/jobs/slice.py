@@ -2558,14 +2558,15 @@ def _slice_job(job_path, brim_override=None, copies=None, scale=None, recipe_sha
         and not manifest.get('painted') and manifest.get('layer_changes')
         and len({part['source_extruder'] for part in manifest['parts']}) <= 1
         and isinstance(recorded, dict) and recorded.get('mode') == 'single_color')
-    if generic and (multi_plate or manifest['requires_choices'] or job.get('full_size_split_plan')):
-        # A multi_tool printer honours multi-colour and multi-plate sources
-        # through the identity tool mapping (#346); a full-size split plan is
-        # still IFS-shaped and stays refused here.
-        if (not multi_tool or job.get('full_size_split_plan')) and not layered_single:
-            raise MultiColorUnsupported(
-                f"{adapter.label} has a single extruder; multi-plate, multi-part or multi-color sources need a "
-                "multi-slot printer. Slice one single-color plate instead")
+    if generic and job.get('full_size_split_plan'):
+        step = ('Choose fewer parts so they fit on one plate, or choose a printer that supports this split.')
+        raise SliceRefusal(
+            f'{adapter.label} does not support the saved full-size split plan; no slicing attempted',
+            plain=f'Print Handy cannot slice this full-size split for {adapter.label}.', next_step=step)
+    if generic and (multi_plate or manifest['requires_choices']) and not multi_tool and not layered_single:
+        raise MultiColorUnsupported(
+            f"{adapter.label} has a single extruder; multi-plate, multi-part or multi-color sources need a "
+            "multi-slot printer. Slice one single-color plate instead")
     # STL has no source palette; bind decisions to the exact file bytes, as intake does.
     if not manifest.get('source_sha256'):
         manifest['source_sha256'] = file_sha256(src)
