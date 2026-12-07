@@ -1781,13 +1781,22 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     configured = settings.view_for(printer_id)
     printer_settings = configured.get('printer') or {}
     raw_bed = printer_settings.get('bed_mm')
-    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 2:
-        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y build volume')
-    bed_x, bed_y = float(raw_bed[0]), float(raw_bed[1])
-    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y)):
-        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume')
+    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 3:
+        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y/Z build volume')
+    bed_x, bed_y, bed_z = (float(raw_bed[i]) for i in range(3))
+    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y, bed_z)):
+        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y/Z build volume')
+    configured_layout = configured.get('layout') or {}
+    try:
+        edge_mm = float(configured_layout['single_copy_edge_mm'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f'printer {printer_id!r} has no validated single-copy edge clearance') from exc
+    if not math.isfinite(edge_mm) or edge_mm < 0:
+        raise RuntimeError(f'printer {printer_id!r} has invalid single-copy edge clearance')
     # Configuration supplies geometry; physical state supplies filament evidence.
     # Preserve state slots rather than replacing them with the configured slot count.
+    geometry = {'printer_id': printer_id, 'model': printer_settings.get('model'),
+                'bed_mm': [bed_x, bed_y, bed_z], 'single_copy_edge_mm': edge_mm}
     st = {**printer_settings, **st, 'bed_mm': list(raw_bed)}
     view = _per_part_view(manifest, decisions)
     slots = sorted(set(_part_slots(view, manifest).values()))
@@ -2029,6 +2038,7 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
                 fit_by_object[oid] = {'rotation': row['rotation']}
                 member_rotations[oid] = row['rotation']
         report = export_single_color_plate(src, plate, view, keys, bed=int(st['bed_mm'][0]),
+                                           geometry=geometry,
                                            slot_colors=st.get('filament_slots') or {},
                                            **({'fit': fit} if fit is not None else {}),
                                            **({'fit_by_object': fit_by_object}
