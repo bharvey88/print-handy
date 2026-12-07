@@ -1781,9 +1781,13 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     configured = settings.view_for(printer_id)
     printer_settings = configured.get('printer') or {}
     raw_bed = printer_settings.get('bed_mm')
-    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 3:
-        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y/Z build volume')
-    bed_x, bed_y, bed_z = (float(raw_bed[i]) for i in range(3))
+    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 2:
+        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y build volume')
+    try:
+        bed_x, bed_y = float(raw_bed[0]), float(raw_bed[1])
+        bed_z = float(printer_settings['max_print_height_mm'])
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y/Z build volume') from exc
     if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y, bed_z)):
         raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y/Z build volume')
     configured_layout = configured.get('layout') or {}
