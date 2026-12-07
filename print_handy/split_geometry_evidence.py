@@ -113,6 +113,87 @@ def collect_split_geometry_evidence(source, decisions, target_ids: Iterable[str]
         return {"status": "refused", "reason": "evidence_prerequisite_failed"}
 
 
+def fit_proof_from_verified_plate_artifact(source, plate_id, target_id, job, *, expected_layout,
+                                           measured_size_mm):
+    """Build a positive FitProof only from a guarded, hash-bound plate artifact.
+
+    The size measurement is retained as the planner's identity check, not used
+    as fit evidence. Fit comes from the production slice record: exact source
+    plate, target printer, current recipe record, verified G-code and unchanged
+    artifact bytes. No live printer state is read.
+    """
+    from . import settings
+    from .core.slice_recipe import require_recorded
+    from .jobs import slice as jobs_slice
+    from .jobs import store as jobs_store
+    from .gcode.artifact import file_sha256
+    from .split_assignment import FitProof
+
+    try:
+        source = Path(source)
+        manifest = jobs_slice.plate_manifest(source)
+        if (not isinstance(expected_layout, dict)
+                or expected_layout.get("source_sha256") != manifest["source_sha256"]
+                or _canonical_layout(expected_layout.get("plates")) !=
+                _canonical_layout(manifest["plates"])):
+            return None
+        plate = next((row for row in manifest["plates"]
+                      if str(row["id"]) == str(plate_id)), None)
+        if plate is None or not isinstance(job, dict) or job.get("printer_id") != target_id:
+            return None
+        if job.get("gcode_verified") is not True:
+            return None
+        binding = job.get("artifact_binding")
+        require_recorded(job, binding)
+        recipe = job["slice_recipe"]["recipe"]
+        target = settings.by_id(target_id)
+        adapter = jobs_store._job_adapter(job)
+        if (recipe.get("source_sha256") != manifest["source_sha256"]
+                or recipe.get("printer_model") != adapter.key
+                or target.get("model") != adapter.key):
+            return None
+        artifact = next((row for row in job.get("derived_plates", [])
+                         if isinstance(row, dict) and str(row.get("plate_id")) == str(plate_id)), None)
+        if artifact is None or artifact.get("offline_check", {}).get("offline") is not True:
+            return None
+        # This production check verifies the recipe binding, G-code presence,
+        # and bytes against the per-artifact digest recorded after the guard.
+        if jobs_store.unverified_artifact(job) is not None:
+            return None
+        # A valid stored digest proves integrity, not that the target still
+        # has the same hardware and slicing settings as when it was sliced.
+        if jobs_store._recipe_changed(job, job, target_id):
+            return None
+        path = Path(artifact["gcode"])
+        artifact_hash = file_sha256(path)
+        recorded_hashes = binding.get("gcode_sha256")
+        key = artifact.get("binding_key")
+        if not isinstance(recorded_hashes, dict) or recorded_hashes.get(key) != artifact_hash:
+            return None
+        geometry = artifact.get("provenance", {}).get("geometry") or {}
+        parts = geometry.get("parts")
+        if not isinstance(parts, list) or not parts:
+            return None
+        from .core.source_colors import inventory
+        expected_objects = set(map(str, plate["object_ids"]))
+        source_parts = inventory(source)["parts"]
+        expected_keys = {str(row["key"]) for row in source_parts
+                         if str(row["object_id"]) in expected_objects}
+        observed_keys = {str(row.get("part_key")) for row in parts
+                         if isinstance(row, dict) and row.get("part_key")
+                         and _valid_bounds(row.get("bounds_mm"))}
+        if not expected_keys or observed_keys != expected_keys:
+            return None
+        if set(map(str, artifact.get("part_keys") or [])) != expected_keys:
+            return None
+        size = tuple(float(value) for value in measured_size_mm)
+        if len(size) != 3 or any(not math.isfinite(value) or value <= 0 for value in size):
+            return None
+        return FitProof(str(plate_id), target_id, size, True)
+    except Exception:
+        return None
+
+
 def _canonical_layout(plates):
     if not isinstance(plates, (list, tuple)):
         return None
