@@ -8,9 +8,9 @@ def test_offer_requires_a_known_one_plate_refusal_and_verified_assignment():
     for fits in (True, None):
         assert prepare_two_printer_offer(*inputs, now=NOW, fits_on_one_plate=fits,
                                          printer_names=names) is None
-    no_readiness = (*inputs[:-1], ())
-    assert prepare_two_printer_offer(*no_readiness, now=NOW, fits_on_one_plate=False,
-                                     printer_names=names) is None
+    missing = prepare_two_printer_offer(PLATES, PRINTERS, inputs[2], inputs[3], inputs[4], (),
+                                        now=NOW, fits_on_one_plate=False, printer_names=names)
+    assert missing is None
     offer = prepare_two_printer_offer(*inputs, now=NOW, fits_on_one_plate=False, printer_names=names)
     assert offer is not None
     assignment, text = offer
