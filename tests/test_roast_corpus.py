@@ -8,6 +8,7 @@ print, blocklist clean, and no bank quietly shrinks.
 import difflib
 import json
 import re
+from collections import Counter
 from importlib import resources
 
 import pytest
@@ -29,7 +30,8 @@ MIN_BANK_SIZES = {
     "generic": 220, "one_liners": 120, "long_print": 55, "overnight": 45,
     "short_print": 45, "heavy_filament": 45, "repeat_print": 55,
     "failed": 80, "cancelled": 60, "spaghetti": 95, "dark_humor": 100,
-    "marathon": 25, "light_filament": 25, "multi_copy": 25
+    "marathon": 25, "light_filament": 25, "multi_copy": 25,
+    "phase1": 300, "irc_voice": 200, "feed_voice": 300
 }
 
 
@@ -134,19 +136,21 @@ def test_no_near_duplicates_across_all_banks():
     # shorter entry, every later one does too.
     folded = sorted(((bank, text, text.casefold()) for bank, text in entries),
                     key=lambda row: len(row[2]))
+    # Character-multiset intersection is SequenceMatcher.quick_ratio. Doing
+    # that bound without a matcher keeps this gate inside the 120s test
+    # limit as the corpus grows. The verdict is still difflib ratio().
+    counts = [Counter(folded_text) for _bank, _text, folded_text in folded]
     for i, (bank_a, text_a, a) in enumerate(folded):
-        matcher = difflib.SequenceMatcher(None, a)
-        for bank_b, text_b, b in folded[i + 1:]:
-            if 2 * len(a) <= 0.88 * (len(a) + len(b)):
+        count_a = counts[i]
+        for j in range(i + 1, len(folded)):
+            bank_b, text_b, b = folded[j]
+            total = len(a) + len(b)
+            if 2 * len(a) <= 0.88 * total:
                 break
-            # set_seq2, not set_seq1: the matcher was built with ``a`` as
-            # its first sequence, and replacing that sequence left the
-            # second one empty, so ratio() was always 0 and this gate
-            # could never fire (#1002 Phase 4 bonus find).
-            matcher.set_seq2(b)
-            if matcher.real_quick_ratio() <= 0.88 or matcher.quick_ratio() <= 0.88:
+            if 2 * sum((count_a & counts[j]).values()) <= 0.88 * total:
                 continue
-            assert matcher.ratio() <= 0.88, f"{text_a!r} ({bank_a}) ~ {text_b!r} ({bank_b})"
+            assert difflib.SequenceMatcher(None, a, b).ratio() <= 0.88, (
+                f"{text_a!r} ({bank_a}) ~ {text_b!r} ({bank_b})")
 
 
 def test_known_slots_only():
@@ -195,6 +199,38 @@ def test_status_banks_never_use_success_words():
     for key, rows in corpus.get("failure_title_reactions", {}).items():
         for _id, text in rows:
             assert not success.search(text), (key, text)
+
+
+# Completed-print banks added to the generic pool. A phrase here describes a
+# file that never opened, a job that never started, or plastic that ran out.
+# Status banks may say those things. These banks may not, because a finished
+# print can draw them. The older generic line about a spool that "died for
+# novelty" stays out of this list: that print finished.
+_COMPLETED_POOL_BANKS = ("phase1", "irc_voice", "feed_voice")
+_COMPLETED_OUTCOME_PHRASES = (
+    "ran out", "run out", "spool died", "roll quit", "spool quit",
+    "unreadable", "won't open", "would not open", "would open", "failed to open",
+    "never became plastic", "out of filament", "plastic ran out", "filament ghost",
+    "empty spool", "air printed", "bare nozzle", "no plastic", "unfinished",
+    "corrupt", "non-manifold", "broken normal", "missing texture",
+    "version mismatch", "password prompt", "before a single wall",
+    "before it began", "before the hotend", "nozzle cold", "left the spool",
+    "double click", "never printed", "did not print", "didn't print",
+    "missing cap", "lost its roof", "strand snapped", "finished hungry",
+    "spool abandoned", "empty filament", "plastic vanished", "short on top",
+    "bald spot", "hollow crown", "uncapped", "doomed", "starved",
+    "repair attempt", "preheated evening", "kept every motor perfectly idle",
+    "exactly zero printable joy",
+)
+
+
+def test_completed_pool_banks_do_not_describe_a_failed_outcome():
+    corpus = roast.load_corpus()
+    for bank in _COMPLETED_POOL_BANKS:
+        for _id, text in corpus["banks"][bank]:
+            low = text.casefold()
+            for phrase in _COMPLETED_OUTCOME_PHRASES:
+                assert phrase not in low, (bank, _id, phrase, text)
 
 
 def test_bank_files_store_stable_ids_and_families():
