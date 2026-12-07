@@ -343,7 +343,9 @@ def _placement(envelope, bed_x, bed_y, edge, exclusions):
         for x in clamped(cand_x, max_x):
             if all(x + w <= x0 + 1e-9 or x >= x1 - 1e-9 or y + d <= y0 + 1e-9 or y >= y1 - 1e-9
                    for x0, y0, x1, y1 in exclusions):
-                return (round(x, 3), round(y, 3))
+                # Preserve the coordinates that were actually checked. Rounding
+                # here can put an otherwise valid envelope into an exclusion.
+                return (x, y)
     return None
 
 
