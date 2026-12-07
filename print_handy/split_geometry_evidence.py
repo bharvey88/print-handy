@@ -42,6 +42,8 @@ def collect_split_geometry_evidence(source, decisions, target_ids: Iterable[str]
     try:
         source = Path(source)
         manifest = plate_manifest(source)
+        if len(manifest['plates']) < 2:
+            return {"status": "refused", "reason": "multiple_plates_required"}
         if expected_layout is not None:
             if (expected_layout.get("source_sha256") != manifest["source_sha256"]
                     or _canonical_layout(expected_layout.get("plates")) !=

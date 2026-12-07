@@ -79,6 +79,18 @@ def test_real_plate_inventory_and_geometry_on_two_build_volumes(tmp_path, monkey
     assert {p['part_key'] for p in rows['2', 'small']['geometry']['parts']} == {'2:1'}
 
 
+def test_single_plate_never_enters_two_printer_geometry_screen(tmp_path):
+    from tests.pipeline.test_plate_merge import _source
+
+    source = tmp_path / 'one-plate.3mf'
+    _source(source, {'1': (100, 100, 5)}, [['1']])
+    manifest = jobs_slice.plate_manifest(source)
+    decision = {'mode': 'per_part', 'source_sha256': manifest['source_sha256']}
+    assert collect_split_geometry_evidence(source, decision, ['large', 'small']) == {
+        'status': 'refused', 'reason': 'multiple_plates_required',
+    }
+
+
 def test_refuses_wrong_or_stale_layout_before_geometry_measurement(monkeypatch):
     _setup(monkeypatch)
     called = []
