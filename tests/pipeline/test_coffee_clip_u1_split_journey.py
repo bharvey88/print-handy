@@ -17,11 +17,12 @@ from tests.pipeline.test_generic_runtime import use_model
 from tests.pipeline.test_plate_merge import STATE, _source
 
 
+@pytest.mark.parametrize('production_record', [False, True], ids=['legacy-record', 'secondary-u1-filament-only'])
 @pytest.mark.parametrize('slicer_result', [
     'valid', 'wrong_mapping_first', 'wrong_mapping_second',
     'wrong_gcode_tool_first', 'wrong_gcode_tool_second',
 ])
-def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_path, monkeypatch, slicer_result):
+def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_path, monkeypatch, slicer_result, production_record):
     source = tmp_path / "synthetic-coffee-clip.3mf"
     _source(source, {str(i): (100, 100, 12) for i in range(1, 8)},
             [[str(i) for i in range(1, 8)]])
@@ -42,8 +43,17 @@ def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_p
         "schema": "part_slots_v1", "mode": "single_color",
         "source_sha256": manifest["source_sha256"], "selection": selection,
     }
+    if production_record:
+        from print_handy import settings
+        config = tmp_path / 'roster.yaml'
+        config.write_text('printers:\n  - id: flashforge-ad5x\n    model: flashforge.ad5x\n    moonraker_url: http://first.test:7125\n  - id: snapmaker-u1\n    model: snapmaker.u1\n    moonraker_url: http://second.test:7125\n')
+        cfg = settings.load(local=config, user=False, environ={})
+        monkeypatch.setattr(settings, '_override', cfg)
+        assert settings.view_for('snapmaker-u1')['printer']['bed_mm'][:2] == [270, 270]
+        state = {'filament_slots': state['filament_slots']}
     job_path = tmp_path / "JOB.json"
     job_path.write_text(json.dumps({
+        **({'printer_id': 'snapmaker-u1'} if production_record else {}),
         "source_url": "https://www.printables.com/model/synthetic-coffee-clip",
         "title": "Coffee Clip", "downloaded_file": str(source),
         "printer_model": "snapmaker.u1", "audit": {"plates": 1},
