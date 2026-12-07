@@ -1786,7 +1786,9 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     bed_x, bed_y = float(raw_bed[0]), float(raw_bed[1])
     if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y)):
         raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume')
-    st = {**st, **printer_settings, 'bed_mm': list(raw_bed)}
+    # Configuration supplies geometry; physical state supplies filament evidence.
+    # Preserve state slots rather than replacing them with the configured slot count.
+    st = {**printer_settings, **st, 'bed_mm': list(raw_bed)}
     view = _per_part_view(manifest, decisions)
     slots = sorted(set(_part_slots(view, manifest).values()))
     if len(slots) != 1:
