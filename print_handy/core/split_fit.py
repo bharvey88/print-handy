@@ -302,20 +302,22 @@ def _declared_exclusions(state=None):
     only printer of a single-printer install (#1195). Read from the model
     adapter's sourced facts (``bed_exclude_area``, a polygon in bed
     coordinates) and decomposed into the disjoint zones the polygon actually
-    covers (see :func:`_exclusion_rectangles`). Models that declare none — and
-    any lookup problem — mean no exclusions.
+    covers (see :func:`_exclusion_rectangles`). Models that declare none have
+    no exclusions; a lookup failure is unknown geometry and must not be
+    mistaken for an empty exclusion area.
     """
+    key = None
     try:
         from .. import printers
         key = (state or {}).get('printer_model') or settings.current()['printer'].get('model')
-        model = printers.MODELS.get(key) if key else None
+        model = printers.MODELS[key]
         facts = getattr(getattr(model, 'adapter', None), 'facts', None) or {}
         polygon = list(getattr(facts.get('bed_exclude_area'), 'value', None) or ())
         if not polygon:
             return []
         return _exclusion_rectangles(polygon)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise RuntimeError(f'cannot resolve printer {key!r} bed exclusions') from exc
 
 
 def _placement(envelope, bed_x, bed_y, edge, exclusions):
