@@ -68,6 +68,35 @@ def test_split_binding_mismatch_refuses_before_export(tmp_path, monkeypatch, mut
     assert not saved.get('derived_plates') and not saved.get('gcode_verified')
 
 
+def test_secondary_u1_filament_validation_uses_u1_not_default_ifs(tmp_path, monkeypatch):
+    from print_handy import settings
+    from print_handy.core.slice_refusal import SliceRefusal
+
+    source = tmp_path / 'parts.3mf'
+    _source(source, {str(i): (100, 100, 12) for i in range(1, 8)},
+            [[str(i) for i in range(1, 8)]])
+    manifest = source_colors.inventory(source)
+    plan = split_fit.split_plan_100(source, bed=(270, 270, 270))
+    state = {'filament_slots': {'4': {'color': 'white', 'material': 'PLA'}}}
+    decisions = {'schema': 'part_slots_v1', 'mode': 'single_color',
+                 'source_sha256': manifest['source_sha256'],
+                 'selection': {'slot': 4, 'color': 'white', 'material': 'PLA', 'spoolman_id': None}}
+    config = tmp_path / 'roster.yaml'
+    config.write_text('printers:\n  - id: flashforge-ad5x\n    model: flashforge.ad5x\n    moonraker_url: http://first.test:7125\n  - id: snapmaker-u1\n    model: snapmaker.u1\n    moonraker_url: http://second.test:7125\n')
+    monkeypatch.setattr(settings, '_override', settings.load(local=config, user=False, environ={}))
+    use_model(monkeypatch, 'flashforge.ad5x')
+    _bind_test_plan(plan, manifest, decisions, {'printer_id': 'snapmaker-u1'})
+    job_path = tmp_path / 'JOB.json'
+    job_path.write_text(json.dumps({'printer_id': 'snapmaker-u1', 'printer_model': 'snapmaker.u1',
+        'downloaded_file': str(source), 'audit': {'plates': 1},
+        'color_decisions': decisions, 'full_size_split_plan': plan}))
+    monkeypatch.setattr(model_job.printer_state, 'load', lambda *a, **k: state)
+    with pytest.raises(SliceRefusal, match='missing nozzle diameter and active spool'):
+        jobs_slice.slice_job(job_path)
+    saved = json.loads(job_path.read_text())
+    assert not saved.get('derived_plates') and not saved.get('gcode_verified')
+
+
 @pytest.mark.parametrize('nozzle', [None, {'diameter_mm': 0.4}], ids=['no-nozzle-or-spool', 'no-spool'])
 def test_u1_split_refuses_missing_scoped_hardware_before_export(tmp_path, monkeypatch, nozzle):
     from print_handy import settings
