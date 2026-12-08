@@ -3890,7 +3890,8 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                     raise LookupError('a 100% one-plate fit exists, or there is nothing to split')
                 split_plan = await fit_status.run('trying a split onto separate plates at 100%',
                                                   _heavy(split_fit.split_plan_100, path,
-                                                         int((fit_state.get('bed_mm') or BED)[0]),
+                                                         fit_state.get('bed_mm') or BED,
+                                                         height=fit_state.get('max_print_height_mm'),
                                                          brim_policy=options.get('brim_policy'), state=fit_state),
                                                   voice=_voice('split', source, iid))
             except Exception:
