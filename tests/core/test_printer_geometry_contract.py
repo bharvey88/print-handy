@@ -155,6 +155,14 @@ def test_split_plan_binding_fails_closed_on_mismatch():
             decision_sha=binding['color_decisions_sha256'],
         )
 
+    unbound = copy.deepcopy(bound_plan)
+    unbound.pop('binding')
+    with pytest.raises(SliceRefusal, match='binding'):
+        printer_geometry.verify_split_plan_binding(
+            unbound, printer_id='snapmaker-u1', adapter=adapter, geometry=geometry,
+            source_sha256='src-sha', expected_parts={'1:1', '2:1'}, slot=4,
+            decision_sha=binding['color_decisions_sha256'])
+
     malformed = {**plan, 'binding': {'schema': 'unknown'}}
     with pytest.raises(SliceRefusal, match='unknown schema'):
         printer_geometry.verify_split_plan_binding(
