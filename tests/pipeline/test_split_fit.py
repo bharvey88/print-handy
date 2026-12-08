@@ -257,6 +257,14 @@ def _split_job(tmp_path, source, plan):
     from .test_plate_merge import _job
     job_path = _job(tmp_path, source)
     data = json.loads(job_path.read_text())
+    from print_handy.core import source_colors
+    from print_handy.core.printer_geometry import build_split_plan_binding, resolve_printer_geometry
+    from print_handy.jobs import slice as jobs_slice
+    manifest = source_colors.inventory(source)
+    printer_id = jobs_slice._job_printer_id(data)
+    geometry = resolve_printer_geometry(printer_id, jobs_slice._job_adapter(data))
+    plan['binding'] = build_split_plan_binding(
+        plan, geometry, manifest['source_sha256'], [p['key'] for p in manifest['parts']], data['color_decisions'])
     data['full_size_split_plan'] = plan
     job_path.write_text(json.dumps(data))
     return job_path
