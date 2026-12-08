@@ -26,6 +26,48 @@ def _bind_test_plan(plan, manifest, decisions, job):
         plan, geometry, manifest['source_sha256'], [p['key'] for p in manifest['parts']], decisions)
 
 
+@pytest.mark.parametrize('mutation', ['removed', 'changed_geometry', 'changed_transform'])
+def test_split_binding_mismatch_refuses_before_export(tmp_path, monkeypatch, mutation):
+    from print_handy import settings
+    from print_handy.core import color_geometry
+    from print_handy.core.slice_refusal import SliceRefusal
+
+    source = tmp_path / 'parts.3mf'
+    _source(source, {str(i): (100, 100, 12) for i in range(1, 8)},
+            [[str(i) for i in range(1, 8)]])
+    manifest = source_colors.inventory(source)
+    plan = split_fit.split_plan_100(source, bed=(270, 270, 270))
+    state = json.loads(STATE.read_text())
+    selection = jobs_filament.resolve_filament_selection(
+        state, dict(state['filament_slots']['3'], slot=3))
+    decisions = {'schema': 'part_slots_v1', 'mode': 'single_color',
+                 'source_sha256': manifest['source_sha256'], 'selection': selection}
+    use_model(monkeypatch, 'snapmaker.u1')
+    config = tmp_path / 'roster.yaml'
+    config.write_text('printers:\n  - id: snapmaker-u1\n    model: snapmaker.u1\n    moonraker_url: http://second.test:7125\n')
+    monkeypatch.setattr(settings, '_override', settings.load(local=config, user=False, environ={}))
+    _bind_test_plan(plan, manifest, decisions, {'printer_id': 'snapmaker-u1'})
+    if mutation == 'removed':
+        plan.pop('binding')
+    elif mutation == 'changed_geometry':
+        plan['binding']['geometry']['bed_mm'][0] -= 1
+    else:
+        plan['yaw_by_object'] = {'1': 45}
+    job_path = tmp_path / 'JOB.json'
+    job_path.write_text(json.dumps({'printer_id': 'snapmaker-u1', 'printer_model': 'snapmaker.u1',
+        'downloaded_file': str(source), 'audit': {'plates': 1},
+        'color_decisions': decisions, 'full_size_split_plan': plan}))
+    monkeypatch.setattr(model_job.printer_state, 'load', lambda *a, **k: state)
+    calls = []
+    monkeypatch.setattr(color_geometry, 'export_single_color_plate', lambda *a, **k: calls.append('export'))
+    monkeypatch.setattr(orca_adapter, 'slice_model', lambda *a, **k: calls.append('slice'))
+    with pytest.raises(SliceRefusal):
+        jobs_slice.slice_job(job_path)
+    assert not calls
+    saved = json.loads(job_path.read_text())
+    assert not saved.get('derived_plates') and not saved.get('gcode_verified')
+
+
 @pytest.mark.parametrize('nozzle', [None, {'diameter_mm': 0.4}], ids=['no-nozzle-or-spool', 'no-spool'])
 def test_u1_split_refuses_missing_scoped_hardware_before_export(tmp_path, monkeypatch, nozzle):
     from print_handy import settings
