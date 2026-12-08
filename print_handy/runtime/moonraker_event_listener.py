@@ -495,7 +495,9 @@ def screen_cancel_reboot(filename, *, status_reader=None, rebooter=None, clearer
     log(f"screen cancel reboot ok={ok}: {msg}")
     if ok and clearer is None and rebooter is None and not _buttonless_standalone():  # real run only; tests inject fakes
         try:
-            pab.retire_alerts(_bot_token(), filename, "Cleared after the screen cancel; nothing to do.")
+            from print_handy import listeners as _listeners
+            pab.retire_alerts(_bot_token(), filename, "Cleared after the screen cancel; nothing to do.",
+                              printer_id=_listeners.instance_printer_id() or None)
         except Exception as exc:
             warn(f"could not retire the alerts after the screen cancel: {exc!r}")
     say(msg)
@@ -4186,7 +4188,12 @@ class Listener:
         Fail-soft like the polls beside it: an unreadable printer changes
         nothing.
         """
-        claims = claimed_start_filenames()
+        from .. import listeners as _listeners
+        mine = _listeners.instance_printer_id()
+        # Another printer's claim is not this printer's story (#2036): read on this idle
+        # printer, every sibling's start looked abandoned a minute after its card posted.
+        claims = [name for name in claimed_start_filenames()
+                  if not mine or start_claims.claim_printer(name, path=START_CLAIMS) in (None, mine)]
         self.abandoned_watch.retain(claims)
         for filename in claims:
             try:
@@ -4689,7 +4696,9 @@ class Listener:
             return None
         try:
             from . import print_alert_buttons as pab
-            return pab.latest_alert_message(kind, self.filename)
+            from .. import listeners as _listeners
+            return pab.latest_alert_message(kind, self.filename,
+                                            printer_id=_listeners.instance_printer_id() or None)
         except Exception as exc:
             warn(f"alert message lookup failed file={self.filename!r}: {exc!r}")
             return None
@@ -5961,10 +5970,12 @@ class Listener:
         }.get(new_state, "Print ended.")
         try:
             from . import print_alert_buttons as pab
+            from .. import listeners as _listeners
+            # Scoped to this printer (#2036): another printer paused on the same file keeps its buttons.
             await asyncio.to_thread(
                 pab.retire_alerts, _bot_token(), self.filename,
                 "This paused prompt is closed; its buttons no longer act on a live job.",
-                ("paused",), headline=headline)
+                ("paused",), headline=headline, printer_id=_listeners.instance_printer_id() or None)
         except Exception as exc:
             warn(f"retire paused prompt failed file={self.filename!r}: {exc!r}")
 
