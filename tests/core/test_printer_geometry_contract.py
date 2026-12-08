@@ -40,7 +40,9 @@ def test_rectangular_bed_pack_and_split_plan_do_not_collapse_to_square(tmp_path)
 
     # Exceeding the Y edge or Z height still refuses cleanly.
     tall = tmp_path / 'rect-tall.3mf'
-    _source(tall, {'1': (250, 120, 151), '2': (250, 120, 10)}, [['1', '2']])
+    # Each dimension exceeds the height limit, so no supported face turn can
+    # make this part short enough for the printer.
+    _source(tall, {'1': (250, 151, 151), '2': (250, 120, 10)}, [['1', '2']])
     assert split_fit.split_plan_100(tall, bed=(300, 180), height=150) is None
     wide_y = tmp_path / 'rect-wide-y.3mf'
     _source(wide_y, {'1': (120, 179, 10), '2': (120, 120, 10)}, [['1', '2']])
