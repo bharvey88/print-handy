@@ -21,21 +21,25 @@ class _DropAuthOnHostChange(urllib.request.HTTPRedirectHandler):
     (MyMiniFactory to dl4.myminifactory.com, verified 2026-10-29): that host
     must not receive the operator's token, and it rejects a signed URL that
     also carries an Authorization header (HTTP 400 InvalidArgument).
+    Every redirect target also passes assert_public_url, as direct links do.
     """
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            assert_public_url(newurl)
         if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
             new.remove_header("Authorization")
         return new
 
 
 def download(url, target, headers=None):
+    # The URL comes from a site's API answer: same public-address check as a direct link.
+    assert_public_url(url)
     target.parent.mkdir(parents=True, exist_ok=True)
     h={"User-Agent":UA}; h.update(headers or {})
     req=urllib.request.Request(url, headers=h)
     from ..core.intake_resources import save_download
-    opener=urllib.request.build_opener(_DropAuthOnHostChange) if "Authorization" in h else None
-    with (opener.open(req, timeout=90) if opener else urllib.request.urlopen(req, timeout=90)) as r:
+    with urllib.request.build_opener(_DropAuthOnHostChange).open(req, timeout=90) as r:
         save_download(r, target)
     if target.stat().st_size == 0: raise RuntimeError("downloaded an empty file")
 
