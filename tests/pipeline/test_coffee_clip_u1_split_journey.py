@@ -17,6 +17,48 @@ from tests.pipeline.test_generic_runtime import use_model
 from tests.pipeline.test_plate_merge import STATE, _source
 
 
+@pytest.mark.parametrize('nozzle', [None, {'diameter_mm': 0.4}], ids=['no-nozzle-or-spool', 'no-spool'])
+def test_u1_split_refuses_missing_scoped_hardware_before_export(tmp_path, monkeypatch, nozzle):
+    from print_handy import settings
+    from print_handy.core import color_geometry
+    from print_handy.core.slice_refusal import SliceRefusal
+
+    source = tmp_path / 'parts.3mf'
+    _source(source, {str(i): (100, 100, 12) for i in range(1, 8)},
+            [[str(i) for i in range(1, 8)]])
+    manifest = source_colors.inventory(source)
+    plan = split_fit.split_plan_100(source, bed=(270, 270, 270))
+    full_state = json.loads(STATE.read_text())
+    slot = 3
+    selection = jobs_filament.resolve_filament_selection(
+        full_state, dict(full_state['filament_slots'][str(slot)], slot=slot))
+    decisions = {'schema': 'part_slots_v1', 'mode': 'single_color',
+                 'source_sha256': manifest['source_sha256'], 'selection': selection}
+    use_model(monkeypatch, 'snapmaker.u1')
+    config = tmp_path / 'roster.yaml'
+    config.write_text('printers:\n  - id: snapmaker-u1\n    model: snapmaker.u1\n    moonraker_url: http://second.test:7125\n')
+    monkeypatch.setattr(settings, '_override', settings.load(local=config, user=False, environ={}))
+    state = {'filament_slots': full_state['filament_slots']}
+    if nozzle is not None:
+        state['nozzle'] = nozzle
+    job_path = tmp_path / 'JOB.json'
+    job_path.write_text(json.dumps({'printer_id': 'snapmaker-u1', 'printer_model': 'snapmaker.u1',
+        'downloaded_file': str(source), 'audit': {'plates': 1},
+        'color_decisions': decisions, 'full_size_split_plan': plan}))
+    monkeypatch.setattr(model_job.printer_state, 'load', lambda *a, **k: state)
+    calls = []
+    monkeypatch.setattr(color_geometry, 'export_single_color_plate', lambda *a, **k: calls.append('export'))
+    monkeypatch.setattr(orca_adapter, 'slice_model', lambda *a, **k: calls.append('slice'))
+    with pytest.raises(SliceRefusal, match='hardware') as refused:
+        jobs_slice.slice_job(job_path)
+    assert 'spool' in str(refused.value).lower()
+    if nozzle is None:
+        assert 'nozzle' in str(refused.value).lower()
+    assert not calls
+    saved = json.loads(job_path.read_text())
+    assert not saved.get('derived_plates') and not saved.get('gcode_verified')
+
+
 @pytest.mark.parametrize('production_record', [False, True], ids=['legacy-record', 'secondary-u1-filament-only'])
 @pytest.mark.parametrize('slicer_result', [
     'valid', 'wrong_mapping_first', 'wrong_mapping_second',
