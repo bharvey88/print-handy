@@ -17,6 +17,15 @@ from tests.pipeline.test_generic_runtime import use_model
 from tests.pipeline.test_plate_merge import STATE, _source
 
 
+def _bind_test_plan(plan, manifest, decisions, job):
+    from print_handy.core.printer_geometry import build_split_plan_binding, resolve_printer_geometry
+    printer_id = jobs_slice._job_printer_id(job)
+    adapter = jobs_slice._job_adapter(job)
+    geometry = resolve_printer_geometry(printer_id, adapter)
+    plan['binding'] = build_split_plan_binding(
+        plan, geometry, manifest['source_sha256'], [p['key'] for p in manifest['parts']], decisions)
+
+
 @pytest.mark.parametrize('nozzle', [None, {'diameter_mm': 0.4}], ids=['no-nozzle-or-spool', 'no-spool'])
 def test_u1_split_refuses_missing_scoped_hardware_before_export(tmp_path, monkeypatch, nozzle):
     from print_handy import settings
@@ -41,6 +50,7 @@ def test_u1_split_refuses_missing_scoped_hardware_before_export(tmp_path, monkey
     state = {'filament_slots': full_state['filament_slots']}
     if nozzle is not None:
         state['nozzle'] = nozzle
+    _bind_test_plan(plan, manifest, decisions, {'printer_id': 'snapmaker-u1'})
     job_path = tmp_path / 'JOB.json'
     job_path.write_text(json.dumps({'printer_id': 'snapmaker-u1', 'printer_model': 'snapmaker.u1',
         'downloaded_file': str(source), 'audit': {'plates': 1},
@@ -95,6 +105,7 @@ def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_p
         # Synthetic complete physical evidence, but no geometry in the record.
         state = {'filament_slots': state['filament_slots'],
                  'nozzle': state['nozzle'], 'spool': state['spool']}
+    _bind_test_plan(plan, manifest, decisions, {'printer_id': 'snapmaker-u1'} if production_record else {})
     job_path = tmp_path / "JOB.json"
     job_path.write_text(json.dumps({
         **({'printer_id': 'snapmaker-u1'} if production_record else {}),
