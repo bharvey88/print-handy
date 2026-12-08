@@ -46,7 +46,13 @@ def test_rectangular_bed_pack_and_split_plan_do_not_collapse_to_square(tmp_path)
     assert split_fit.split_plan_100(tall, bed=(300, 180), height=150) is None
     wide_y = tmp_path / 'rect-wide-y.3mf'
     _source(wide_y, {'1': (120, 179, 10), '2': (120, 120, 10)}, [['1', '2']])
-    assert split_fit.split_plan_100(wide_y, bed=(300, 180), height=150) is None
+    # This part does not fit at its authored Y extent, but the planner can
+    # turn it. A returned offer must record that turn and pass validation.
+    turned = split_fit.split_plan_100(wide_y, bed=(300, 180), height=150)
+    assert turned is not None and '1' in turned.get('yaw_by_object', {})
+    printer_geometry.validate_split_plan_placements(
+        wide_y, turned, {'bed_mm': [300, 180, 150], 'single_copy_edge_mm': 1,
+                         'exclusions_mm': []})
 
 
 def test_validate_split_plan_placements_refuses_sub_micron_edge_overrun(tmp_path):
