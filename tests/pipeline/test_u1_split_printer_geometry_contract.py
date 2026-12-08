@@ -96,6 +96,12 @@ def test_resolved_geometry_nonpositive_bed_fails():
         _resolved_printer_geometry(_FakeAdapter(_volume(bed=(0, 270))), 'u1')
 
 
+@pytest.mark.parametrize('height', [0, -1, float('inf'), float('nan')])
+def test_resolved_geometry_invalid_height_fails(height):
+    with pytest.raises(RuntimeError, match='invalid configured X/Y build volume or height'):
+        _resolved_printer_geometry(_FakeAdapter(_volume(height=height)), 'u1')
+
+
 def test_resolved_geometry_negative_edge_fails():
     with pytest.raises(RuntimeError, match='invalid single-copy edge clearance'):
         _resolved_printer_geometry(_FakeAdapter(_volume(edge=-0.5)), 'u1')
