@@ -2715,7 +2715,8 @@ def _slice_job(job_path, brim_override=None, copies=None, scale=None, recipe_sha
         job['slice_recipe'] = recipe
     decisions = None if (generic and not multi_tool and not layered_single) else slice_decisions_in
     if decisions is not None:
-        decisions = validate_decisions(manifest, decisions, st, resolve_filament_selection,
+        decisions = validate_decisions(manifest, decisions, st,
+                                       lambda state, selection: resolve_filament_selection(state, selection, adapter=adapter),
                                        selected_plate_ids=selected_plates)
         if selected_plates:
             # Automated readiness for a selected-plate print: a selected
