@@ -947,12 +947,18 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
             # and, for a polygon bin, the proved AABB corners per object.
             bins = []
 
+            # Keep a nanometer of numerical headroom inside the configured
+            # packing edge. Recomputing a rotated bound during export can
+            # otherwise cross that edge by floating-point roundoff. This is
+            # stricter than, not a relaxation of, the configured clearance.
+            polygon_edge = plate_merge.EDGE_MARGIN_MM + 0.000001
+
             def polygon_corners(member_oids):
                 if hulls is None:
                     return None
                 return plate_merge.pack_polygon(
                     {oid: hulls[oid] for oid in member_oids}, bed,
-                    exclusions=exclusions_eff, feature=feature)
+                    edge=polygon_edge, exclusions=exclusions_eff, feature=feature)
 
             def yawed_corners(member_oids, yaws):
                 """Proved corners for a plate whose turned members are rotated.
@@ -968,7 +974,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                     if hull is None:
                         return None
                     trial[oid] = _rotate_hull_xy(hull, yaws[oid]) if oid in yaws else hull
-                return plate_merge.pack_polygon(trial, bed,
+                return plate_merge.pack_polygon(trial, bed, edge=polygon_edge,
                                                 exclusions=exclusions_eff, feature=feature)
 
             def transformed_corners(member_oids, yaws, reoriented):
@@ -995,7 +1001,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                     if hull is None:
                         return None
                     trial[oid] = hull
-                return plate_merge.pack_polygon(trial, bed,
+                return plate_merge.pack_polygon(trial, bed, edge=polygon_edge,
                                                 exclusions=exclusions_eff, feature=feature)
 
             deferred_yaw = []
