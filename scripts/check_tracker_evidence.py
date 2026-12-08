@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Tracker evidence: every ticked box in an issue body cites a test that exists; stdlib only.
+
+CONTRIBUTING.md ("Evidence for a met criterion") asks that a ticked acceptance
+box cite the test that proves it, by path (``tests/test_x.py::test_y``), or
+carry an ``evidence:`` note naming what proves it. contribution-policy checks
+that for pull requests; nothing checked the boxes ticked on tracker issues, and
+an audit of one found ticked items with no citable test and a cited test that
+did not prove the feature.
+
+For every ticked box this reports a box with no ``tests/...py::name`` citation
+and no ``evidence:`` note, a cited test file that is not in the tree, and a
+cited test name that the file does not define. Names are looked up with
+``ast`` (``test_y``, ``TestX::test_y``, a method inherited from a class in the
+same file); test code is never imported or run. A bare file path with no test
+name is not a citation, but a missing file is still reported.
+
+What it cannot check: whether the cited test goes through the production
+entry point, or whether it proves the item at all. That stays review work.
+
+    gh issue view 1771 --json body > issue.json
+    check_tracker_evidence.py --metadata issue.json   # JSON {body}, as gh prints it
+    check_tracker_evidence.py body.md                 # the body as Markdown ("-" or none: stdin)
+
+Exits 1 when there is a problem (0 with ``--report-only``) and 2 when the body
+cannot be read, even with ``--report-only``, so a broken run never reads as clean.
+"""
+import argparse
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_contribution import (  # noqa: E402  (same claim and evidence rules as contribution-policy)
+    _BOX,
+    _EVIDENCE,
+    _TICKED,
+    FORM_CHECKBOX_SECTIONS,
+)
+
+# A cited test: tests/<path>.py, then optionally ::Name[::name...] and a
+# parametrize id in brackets, which pytest accepts and the lookup ignores.
+CITATION = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)\b(?:::(\w+(?:::\w+)*))?")
+_HEADING = re.compile(r"^#{1,6} +(.+?)\s*$")
+
+
+def _blank(match):
+    """Replace a comment or code fence with its newlines, so line numbers still match the body."""
+    return "\n" * match.group(0).count("\n")
+
+
+def ticked_items(body):
+    """(line number, section heading, item text) for each ticked box outside the form answer fields."""
+    text = re.sub(r"<!--.*?-->", _blank, body or "", flags=re.S)
+    text = re.sub(r"```.*?```", _blank, text, flags=re.S)
+    items, unticked, heading = [], 0, ""
+    for number, line in enumerate(text.splitlines(), start=1):
+        found = _HEADING.match(line)
+        if found:
+            heading = found.group(1)
+            continue
+        if heading.casefold() in FORM_CHECKBOX_SECTIONS:
+            continue
+        ticked = _TICKED.match(line)
+        if ticked:
+            items.append((number, heading, ticked.group(1).strip()))
+        elif _BOX.match(line):
+            unticked += 1
+    return items, unticked
+
+
+def _names(statements):
+    """Functions and classes a block defines, looking inside if/try/with but not into functions."""
+    found = {}
+    for node in statements:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            found[node.name] = node
+        elif isinstance(node, (ast.If, ast.Try, ast.With)):
+            found.update(_names(node.body))
+            found.update(_names(getattr(node, "orelse", [])))
+            found.update(_names(getattr(node, "finalbody", [])))
+            for handler in getattr(node, "handlers", []):
+                found.update(_names(handler.body))
+    return found
+
+
+def _member(cls, name, module, seen=()):
+    """A class attribute named name, from the class or a base class defined in the same file."""
+    own = _names(cls.body)
+    if name in own:
+        return own[name]
+    for base in cls.bases:
+        parent = module.get(base.id) if isinstance(base, ast.Name) else None
+        if isinstance(parent, ast.ClassDef) and parent.name not in seen:
+            hit = _member(parent, name, module, (*seen, cls.name))
+            if hit is not None:
+                return hit
+    return None
+
+
+def defines(tree, dotted):
+    """Whether a parsed test file defines dotted, a test node path such as ``TestX::test_y``."""
+    module = _names(tree.body)
+    parts = dotted.split("::")
+    node = module.get(parts[0])
+    for part in parts[1:]:
+        if not isinstance(node, ast.ClassDef):
+            return False
+        node = _member(node, part, module)
+    return node is not None
+
+
+def owning_classes(tree, name):
+    """Classes in the file that define name, for a hint when a method is cited without its class."""
+    module = _names(tree.body)
+    return [cls for cls, node in module.items()
+            if isinstance(node, ast.ClassDef) and _member(node, name, module) is not None]
+
+
+def parse_test_file(root, path):
+    """The parsed file at root/path, or the problem to report when there is none to parse."""
+    source = (root / path).resolve()
+    if not source.is_relative_to(root) or not source.is_file():
+        return f"cites {path}, which is not in this tree."
+    try:
+        return ast.parse(source.read_text(encoding="utf-8"), filename=path)
+    except (OSError, SyntaxError, ValueError) as exc:
+        return f"cites {path}, which cannot be parsed ({type(exc).__name__})."
+
+
+def has_citation(item):
+    return any(name for _, name in CITATION.findall(item)) or bool(_EVIDENCE.search(item))
+
+
+def item_problems(root, item, trees):
+    """The problems with one ticked item's citations; trees caches parse_test_file by path."""
+    problems = []
+    if not has_citation(item):
+        shown = item if len(item) <= 90 else item[:87] + "..."
+        files = list(dict.fromkeys(path for path, _ in CITATION.findall(item)))
+        named = f" (names {', '.join(files)} but no test in it)" if files else ""
+        problems.append(f"no citation{named}: {shown!r}. Name the test (tests/test_x.py::test_y), "
+                        "or say 'evidence:' and what proves it.")
+    for path, name in dict.fromkeys(CITATION.findall(item)):
+        if path not in trees:
+            trees[path] = parse_test_file(root, path)
+        tree = trees[path]
+        if isinstance(tree, str):
+            if tree not in problems:
+                problems.append(tree)
+        elif name and not defines(tree, name):
+            # pytest cannot run a method by its bare name, so the citation fails
+            # either way; naming the class turns it into a fix the reader can make.
+            owners = owning_classes(tree, name) if "::" not in name else []
+            hint = f" (pytest's id is {path}::{owners[0]}::{name})" if len(owners) == 1 else ""
+            problems.append(f"cites {path}::{name}, which {path} does not define{hint}.")
+    return problems
+
+
+def check(root, body):
+    """(problem lines, summary counts) for a tracker issue body against the tree at root."""
+    items, unticked = ticked_items(body)
+    trees, lines = {}, []
+    cited = flagged = 0
+    for number, heading, item in items:
+        cited += has_citation(item)
+        problems = item_problems(root, item, trees)
+        flagged += bool(problems)
+        where = f"line {number}" + (f" ({heading[:60]})" if heading else "")
+        lines += [f"{where}: {problem}" for problem in problems]
+    counts = {"ticked": len(items), "cited": cited, "flagged": flagged,
+              "problems": len(lines), "unticked": unticked}
+    return lines, counts
+
+
+def read_body(args):
+    if args.metadata is not None:
+        raw = sys.stdin.read() if args.metadata == "-" else Path(args.metadata).read_text(encoding="utf-8")
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("body"), str):
+            raise ValueError("expected a JSON object with a body string")
+        return data["body"]
+    if args.body in (None, "-"):
+        return sys.stdin.read()
+    return Path(args.body).read_text(encoding="utf-8")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("body", nargs="?", help="issue body as Markdown; '-' or omitted reads stdin")
+    parser.add_argument("--metadata", help="JSON {body}, for example from gh issue view N --json body; '-' reads stdin")
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository root the citations resolve against")
+    parser.add_argument("--report-only", action="store_true", help="print the report and exit 0 even with problems")
+    args = parser.parse_args(argv)
+    if args.metadata is not None and args.body is not None:
+        parser.error("give the body as a file or --metadata, not both")
+    try:
+        body = read_body(args)
+    except Exception as exc:  # noqa: BLE001 - an unreadable body must never read as "no problems"
+        print(f"Tracker evidence: could not read the issue body ({type(exc).__name__}: {exc}).", file=sys.stderr)
+        return 2
+    lines, counts = check(args.root.resolve(), body)
+    for line in lines:
+        print(line)
+    print(f"Tracker evidence: {counts['ticked']} ticked, {counts['cited']} cited, "
+          f"{counts['problems']} problem(s) on {counts['flagged']} ticked item(s); "
+          f"{counts['unticked']} unticked.")
+    return 0 if args.report_only else int(bool(lines))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
