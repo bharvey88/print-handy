@@ -227,6 +227,12 @@ def test_intake_fit_state_keeps_the_default_printers_own_geometry(monkeypatch):
         'bed_mm': [220, 220], 'max_print_height_mm': 220, 'printer_model': 'ad5x'}
 
 
+def test_split_planner_unknown_job_model_does_not_drop_exclusions():
+    from print_handy.core import split_fit
+    with pytest.raises(RuntimeError, match='cannot resolve.*exclusion'):
+        split_fit._declared_exclusions({'printer_model': 'unknown-fixture-model'})
+
+
 def test_split_planner_reads_the_job_printers_exclusions(monkeypatch):
     # The per-part fit and the 100% split planner run in the intake worker too:
     # they take the job printer's exclusion from the state, like the Orca probe.
