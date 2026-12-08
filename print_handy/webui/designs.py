@@ -502,6 +502,12 @@ def _route_action(route, suffix):
     return f"{path}{suffix}{separator}{query}" if separator else f"{path}{suffix}"
 
 
+# What a running turn's poll updates in place: the thread and its
+# question, the message box's label and placeholder (not its text), and
+# the catalog. The rest of the page, the message box included, stays.
+LIVE_IDS = ("design-live", "d-text-label", "d-text", "design-list")
+
+
 def _render_workshop(workshop, *, form_token, route="/designs"):
     """The design conversation at the top of GET /designs (#1636).
 
@@ -532,6 +538,15 @@ def _render_workshop(workshop, *, form_token, route="/designs"):
     new_form = (f'<form method="post" action="{_esc(new_action)}" class="inline">'
                 f'{_hidden_token(form_token)}'
                 '<button type="submit" class="secondary">New design</button></form>')
+    if workshop["pending"]:
+        # A turn is running and no question is waiting: poll this page's
+        # own state route and swap the regions in place, like the chat
+        # page, so the message box keeps its text and focus (#1763).
+        parts.append(f'<noscript><meta http-equiv="refresh" '
+                     f'content="{chat_module.REFRESH_SECONDS}"></noscript>')
+        parts.append(page_poll.swap_poll_script(
+            workshop["seq"], _route_action(route, "/state"), route, LIVE_IDS))
+    parts.append('<div id="design-live">')
     if session is not None:
         parts.append(f"<h2>{_esc(session['name'])}</h2>"
                      '<div class="design-head">'
@@ -543,12 +558,6 @@ def _render_workshop(workshop, *, form_token, route="/designs"):
         parts.append("<h2>Design something new</h2>")
         if entries:
             parts.append(f'<div class="design-head">{new_form}</div>')
-    if workshop["pending"]:
-        # A turn is running and no question is waiting: poll like the
-        # chat page (this page's own state route) until the reply lands.
-        parts.append(f'<noscript><meta http-equiv="refresh" '
-                     f'content="{chat_module.REFRESH_SECONDS}"></noscript>')
-        parts.append(page_poll.reload_poll_script(workshop["seq"], _route_action(route, "/state")))
     parts.append(transcript.render_log(entries, open_prompt=workshop["prompt"],
                                        working=workshop["pending"], empty=INTRO))
     parts.append(transcript.render_prompt(
@@ -567,6 +576,7 @@ def _render_workshop(workshop, *, form_token, route="/designs"):
         parts.append('<p class="chat-note">Print Handy restarted since this design '
                      'asked what next, so the buttons are gone. Say a change, or '
                      '<em>slice it</em>, or <em>never mind</em>.</p>')
+    parts.append("</div>")
     if workshop["phase"] == "start":
         placeholder = "a 40x20x3 plate with two 4 mm holes 30 mm apart"
         label = "Describe a part" if session is None else "Describe a new part"
@@ -575,7 +585,7 @@ def _render_workshop(workshop, *, form_token, route="/designs"):
         label = "Message"
     parts.append(f'<form method="post" action="{_esc(route)}" class="design-composer">'
                  f'{_hidden_token(form_token)}'
-                 f'<div class="field"><label for="d-text">{label}</label>'
+                 f'<div class="field"><label for="d-text" id="d-text-label">{label}</label>'
                  '<input id="d-text" name="text" autocomplete="off" '
                  f'placeholder="{_esc(placeholder)}"></div>'
                  '<button type="submit" class="accent">Send</button></form>')
@@ -621,9 +631,9 @@ def render_designs_page(rows, *, theme=shell.DEFAULT_THEME, nav=None, workshop=N
                  "<p>Looking for a model to print instead? <a href=\"/sources\">Model "
                  "sources</a> lists every site a link can be dropped from.</p>")
     if not rows:
-        parts.append("<p>No designs yet. Start one above, or describe a part with "
-                     "<code>/print-design</code> in chat: every session is listed "
-                     "here.</p>")
+        parts.append('<div id="design-list"><p>No designs yet. Start one above, or '
+                     "describe a part with <code>/print-design</code> in chat: every "
+                     "session is listed here.</p></div>")
         return _page("designs", "".join(parts), theme=theme, nav=nav, route=route)
     table_rows = []
     for row in rows:
@@ -640,9 +650,9 @@ def render_designs_page(rows, *, theme=shell.DEFAULT_THEME, nav=None, workshop=N
             _esc(row["updated"]),
             preview,
         ))
-    parts.append(shell.render_table(
+    parts.append('<div id="design-list">' + shell.render_table(
         ("Design", "Kind", "State", "Turns", "Created", "Updated", "Preview"),
-        table_rows, table_class="design-catalog"))
+        table_rows, table_class="design-catalog") + "</div>")
     return _page("designs", "".join(parts), theme=theme, nav=nav, route=route)
 
 

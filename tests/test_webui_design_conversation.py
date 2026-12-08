@@ -307,6 +307,40 @@ def test_design_routes_keep_suffix_before_query_and_reach_handlers(server, flow_
     assert current_session(flow_cfg, browser)["status"] == "handed_off"
 
 
+def test_a_running_turn_updates_the_design_view_in_place(server, flow_cfg, pipeline,
+                                                         monkeypatch):
+    """#1771: the page served while a turn runs follows it without a full
+    reload. Its poll swaps the thread, the box's label and the catalog from
+    the page's own route; the message box is outside the swapped thread."""
+    from print_handy.bot.handlers import design as design_handler
+
+    complete, _handed = pipeline
+    gate = threading.Event()
+
+    def held(messages):
+        gate.wait(15)
+        return complete(messages)
+
+    monkeypatch.setattr(design_handler, "_design_engine", lambda cfg, _c: design.DesignEngine(
+        cfg["paths"]["cache"], held, cfg=cfg, runner=_runner))
+    browser = Browser(server)
+    browser.page()
+    browser.say(DESCRIPTION)
+    try:
+        page = browser.page("/chat?view=design")
+    finally:
+        gate.set()
+    open_question(server, browser)
+    assert "chat-working" in page  # served while the turn was still running
+    assert "location.reload" not in page
+    assert "fetch('/chat/state?view=design'" in page
+    assert "fetch('/chat?view=design'" in page
+    assert '["design-live", "d-text-label", "d-text", "design-list"]' in page
+    live = page[page.index('<div id="design-live">'):page.index('class="design-composer"')]
+    assert "chat-working" in live and 'id="d-text"' not in live
+    assert '<noscript><meta http-equiv="refresh"' in page  # JavaScript off still refreshes
+
+
 def test_slice_it_by_button_hands_off(server, flow_cfg, pipeline):
     _complete, handed = pipeline
     browser = Browser(server)

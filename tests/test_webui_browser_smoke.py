@@ -490,7 +490,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
 
     def test_designs_page_is_one_conversation(self):
         """#1636: one message box starts the design, the reply and the turn's
-        preview land in the thread (the page's own poll reloads into them),
+        preview land in the thread (the page's own poll swaps them in),
         a question's button answers in place, and the next message iterates.
         The design pipeline is doubled as in tests/test_webui_design_workshop.py."""
         from unittest import mock
@@ -521,7 +521,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
         self.page.fill("#d-text", "a 40x20 plate with two holes")
         self.page.locator("form.design-composer button[type=submit]").click()
-        # The poll reloads the page once the question is asked.
+        # The poll updates the page once the question is asked.
         question = self.page.locator(".chat-prompt button", has_text="Change it")
         question.wait_for(timeout=30000)
         log = self.page.locator("ol.chat-log")
@@ -539,6 +539,57 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.page.locator('ol.chat-log img[src*="/preview?turn=2"]').wait_for(timeout=30000)
         self.assertIn("Design turn 2", self.page.locator("ol.chat-log").inner_text())
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
+
+    def test_design_view_updates_in_place_while_a_turn_runs(self):
+        """#1771: a reply landing in the design view swaps the thread in place.
+        The same document stays, so typed text and focus in the message box
+        survive; a full reload used to wipe them."""
+        from unittest import mock
+
+        from print_handy.bot.handlers import design as design_handler
+        from print_handy.core import design
+        from print_handy.runtime import _config
+
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_webui_design_workshop import GOOD, _runner, _scripted
+
+        self.settings_data["llm"] = {"chat_url": "http://design.test/v1", "model": "fake",
+                                     "api_key_env": "LLM_API_KEY", "timeout_s": 20}
+        self.settings_data["design"] = {"enabled": True, "model": "fake", "timeout_s": 30,
+                                        "repair_attempts": 1}
+        complete = _scripted([GOOD])
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def held(messages):
+            gate.wait(30)
+            return complete(messages)
+
+        engine = mock.patch.object(design_handler, "_design_engine", lambda cfg, _c:
+                                   design.DesignEngine(cfg["paths"]["cache"], held,
+                                                       cfg=cfg, runner=_runner))
+        for patch in (engine, mock.patch.object(_config, "_override", self.settings_data)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: getattr(self.httpd, "chat_service", None)
+                        and self.httpd.chat_service.close())
+
+        self.login()
+        self.page.goto(self.base + "/chat?view=design")
+        self.page.fill("#d-text", "a 40x20 plate with two holes")
+        self.page.locator("form.design-composer button[type=submit]").click()
+        self.page.locator(".chat-working").wait_for(timeout=30000)
+        self.page.evaluate("() => { window.keptDocument = true; }")
+        self.page.fill("#d-text", "half typed")
+        self.page.focus("#d-text")
+        gate.set()
+        self.page.locator(".chat-prompt button", has_text="Change it").wait_for(timeout=30000)
+        self.assertIn("Design turn 1", self.page.locator("ol.chat-log").inner_text())
+        self.assertTrue(self.page.evaluate("() => window.keptDocument === true"),
+                        "the page reloaded instead of updating in place")
+        self.assertEqual(self.page.input_value("#d-text"), "half typed")
+        self.assertEqual(self.page.evaluate("() => document.activeElement.id"), "d-text")
+        self.assertEqual(self.page.locator("#d-text-label").inner_text(), "Message")
 
 
     def test_spools_page_has_no_horizontal_overflow_across_phone_and_tablet_widths(self):
