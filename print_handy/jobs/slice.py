@@ -1718,7 +1718,7 @@ def _slice_per_plate(job, job_path, src, manifest, decisions, view, plates, st, 
 
 
 def _resolved_printer_geometry(adapter, printer_id):
-    """One resolved per-job build-volume contract, shared by fit, export, slicing and offline checks.
+    """Resolve a per-job build volume for the full-size split slicer.
 
     Derived from this job's own roster entry (``adapter``), which carries its own
     X/Y/Z build volume and the validated single-copy edge clearance. Resolving here
@@ -1732,8 +1732,7 @@ def _resolved_printer_geometry(adapter, printer_id):
     except (KeyError, TypeError, ValueError, IndexError) as exc:
         raise RuntimeError(f'printer {printer_id!r} has no valid configured build volume: {exc}') from exc
     bed_x, bed_y = volume.bed_mm
-    if (not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y))
-            or not math.isfinite(volume.max_height_mm)):
+    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y, volume.max_height_mm)):
         raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume or height')
     edge_mm = float(volume.single_copy_edge_mm)
     if not math.isfinite(edge_mm) or edge_mm < 0:
