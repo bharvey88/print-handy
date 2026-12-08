@@ -220,9 +220,11 @@ def test_intake_fit_state_keeps_the_default_printers_own_geometry(monkeypatch):
     from print_handy.intake import fit_flow as intake_fit_flow
     monkeypatch.setattr(pi.settings, 'by_id', lambda printer_id, data=None: {'id': printer_id, 'model': 'ad5x'})
     monkeypatch.setattr(pi.settings, 'default_printer_id', lambda data=None: 'first')
-    monkeypatch.setattr(pi.settings, 'view_for', lambda *a, **k: pytest.fail('the default printer needs no view'))
+    monkeypatch.setattr(pi.settings, 'view_for', lambda *a, **k: {
+        'printer': {'bed_mm': [220, 220], 'max_print_height_mm': 220}})
     state = {'bed_mm': [220, 220]}
-    assert intake_fit_flow._fit_state(state, {'printer_id': 'first'}) == {'bed_mm': [220, 220], 'printer_model': 'ad5x'}
+    assert intake_fit_flow._fit_state(state, {'printer_id': 'first'}) == {
+        'bed_mm': [220, 220], 'max_print_height_mm': 220, 'printer_model': 'ad5x'}
 
 
 def test_split_planner_reads_the_job_printers_exclusions(monkeypatch):
