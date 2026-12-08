@@ -128,8 +128,9 @@ def _run_split(tmp_path, monkeypatch, printer_id):
 
     adapter = use_model(monkeypatch, EXPECTED_ADAPTER[printer_id])
     slot = 3
-    # Filament-only state: no bed_mm / height -- geometry must come from the roster.
-    state = {'filament_slots': json.loads(STATE.read_text())['filament_slots']}
+    # Synthetic hardware has no geometry; the bound roster supplies dimensions.
+    fixture = json.loads(STATE.read_text())
+    state = {key: fixture[key] for key in ('filament_slots', 'nozzle', 'spool')}
     selection = jobs_filament.resolve_filament_selection(
         state, dict(state['filament_slots'][str(slot)], slot=slot))
     decisions = {
