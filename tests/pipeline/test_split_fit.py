@@ -755,6 +755,22 @@ def _placed_hulls(source, shifts):
     return placed
 
 
+def test_polygon_split_packing_reserves_numeric_edge_clearance(tmp_path, monkeypatch):
+    source = tmp_path / 'numeric-edge.3mf'
+    _tri_source(source)
+    original = plate_merge.pack_polygon
+    used_edges = []
+
+    def observe(*args, **kwargs):
+        used_edges.append(kwargs.get('edge'))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(plate_merge, 'pack_polygon', observe)
+    assert split_fit.split_plan_100(source, 220)
+    assert used_edges and all(edge is not None and edge > plate_merge.EDGE_MARGIN_MM
+                              for edge in used_edges)
+
+
 def test_polygon_split_preserves_fractional_proved_corners(tmp_path, monkeypatch):
     source = tmp_path / 'fractional-corners.3mf'
     _tri_source(source)
