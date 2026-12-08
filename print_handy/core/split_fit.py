@@ -1199,9 +1199,11 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                         else:
                             base = (boxes[oid][0][0], boxes[oid][1][0])
                             floor = boxes[oid][2][0]
-                        shifts[oid] = [round(corners[oid][0] - base[0], 3) + 0.0,
-                                       round(corners[oid][1] - base[1], 3) + 0.0,
-                                       round(-floor, 3) + 0.0]
+                        # Keep the coordinates the packer proved. Rounding a
+                        # shift can move a rotated part across a bed edge or
+                        # exclusion after the plan has been approved.
+                        shifts[oid] = [corners[oid][0] - base[0],
+                                       corners[oid][1] - base[1], -floor]
                     shifts_by_plate.append(shifts)
                     # The shared polygon placement supersedes Stage 2's solo
                     # placements for these objects: never both.
