@@ -92,7 +92,9 @@ def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_p
         cfg = settings.load(local=config, user=False, environ={})
         monkeypatch.setattr(settings, '_override', cfg)
         assert settings.view_for('snapmaker-u1')['printer']['bed_mm'][:2] == [270, 270]
-        state = {'filament_slots': state['filament_slots']}
+        # Synthetic complete physical evidence, but no geometry in the record.
+        state = {'filament_slots': state['filament_slots'],
+                 'nozzle': state['nozzle'], 'spool': state['spool']}
     job_path = tmp_path / "JOB.json"
     job_path.write_text(json.dumps({
         **({'printer_id': 'snapmaker-u1'} if production_record else {}),
