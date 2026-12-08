@@ -97,6 +97,7 @@ def test_printables_coffee_clip_u1_approved_split_reaches_slice_production(tmp_p
         assert call['kwargs']['object_ids'] == {object_by_key[key] for key in keys}
         assert call['kwargs']['adapter'].key == adapter.key
         assert call['kwargs']['color_decisions']['selection']['slot'] == slot
+        assert call['kwargs']['towerless'] is True
     assert len(outputs) == 2 and all(Path(path).is_file() for path in outputs)
     saved = json.loads(job_path.read_text())
     assert [Path(row['gcode']) for row in saved['derived_plates']] == list(map(Path, outputs))
