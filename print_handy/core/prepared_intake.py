@@ -4022,6 +4022,8 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                 receipt_path.write_text(json.dumps(receipt, indent=2) + '\n')
                 jobs_store.write_job(folder, latest)
             if row['kind'] == 'split':
+                if row.get('plates') and (split_geometry is None or not manifest.get('source_sha256')):
+                    raise RuntimeError('Cannot bind this split to the selected printer and source; prepare the model again.')
                 latest['plate_mode'] = 'separate'
                 latest['scale'] = float(row.get('scale') or 1.0)
                 if row.get('designer_pose'):

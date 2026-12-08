@@ -943,9 +943,9 @@ def test_slicing_refuses_unproved_or_malformed_shifts(tmp_path, monkeypatch):
         ({'plates': plates, 'shifts_by_plate': [{'1': [500.0, 0.0, 0.0], '2': [0.0, 0.0, 0.0]}, None]}, 'does not fit'),
     ]
     for plan, match in bad_plans:
-        job_path = _split_job(tmp_path, source, plan)
         monkeypatch.setattr(orca_adapter, 'slice_model', _fake_slice())
         with pytest.raises((RuntimeError, ValueError), match=match):
+            job_path = _split_job(tmp_path, source, plan)
             jobs_slice.slice_job(job_path)
 
 
@@ -1673,9 +1673,9 @@ def test_slicing_refuses_unproved_shared_yaws(tmp_path, monkeypatch):
           'reorientation_by_object': {'1': record}}, 'also records a turn'),
     ]
     for plan, match in bad_plans:
-        job_path = _split_job(tmp_path, source, plan)
         monkeypatch.setattr(orca_adapter, 'slice_model', _fake_slice())
         with pytest.raises((RuntimeError, ValueError), match=match):
+            job_path = _split_job(tmp_path, source, plan)
             jobs_slice.slice_job(job_path)
     # Swapped shifts: each object would land somewhere its recorded turn
     # was never proved for — the exporter refuses the off-bed placement.
