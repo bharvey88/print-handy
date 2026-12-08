@@ -198,7 +198,7 @@ import zipfile
 from .. import settings
 
 
-def _bed_xy_height(bed, height):
+def _bed_xy_height(bed, height, state=None):
     """Normalize bed/height arguments to (bed_x, bed_y, height_limit).
 
     ``bed`` may be a scalar (square bed, the legacy calling convention), an
@@ -208,8 +208,9 @@ def _bed_xy_height(bed, height):
     """
     printer = settings.current()['printer']
     if bed is None:
-        bed_xy = [float(v) for v in printer['bed_mm'][:2]]
-        bed_z = float(printer['bed_mm'][2]) if len(printer['bed_mm']) > 2 else None
+        raw_bed = (state or {}).get('bed_mm') or printer['bed_mm']
+        bed_xy = [float(v) for v in raw_bed[:2]]
+        bed_z = float(raw_bed[2]) if len(raw_bed) > 2 else None
     elif isinstance(bed, (list, tuple)):
         bed_xy = [float(v) for v in bed[:2]]
         bed_z = float(bed[2]) if len(bed) > 2 else None
@@ -220,6 +221,8 @@ def _bed_xy_height(bed, height):
         limit = float(height)
     elif bed_z is not None:
         limit = bed_z
+    elif (state or {}).get('max_print_height_mm') is not None:
+        limit = float(state['max_print_height_mm'])
     else:
         limit = float(printer.get('max_print_height_mm') or bed_xy[0])
     return bed_xy[0], bed_xy[1], limit
@@ -630,8 +633,10 @@ def per_part_fit(source, bed=None, height=None, exclusions=None, brim_policy=Non
     from . import plate_merge
     from .source_colors import inventory
 
-    bed_x, bed_y, height_limit = _bed_xy_height(bed, height)
-    edge = float(plate_merge.EDGE_MARGIN_MM)
+    bed_x, bed_y, height_limit = _bed_xy_height(bed, height, state=state)
+    edge = float((state or {}).get('merge_edge_margin_mm', plate_merge.EDGE_MARGIN_MM))
+    if (state or {}).get('single_copy_edge_mm') is not None:
+        edge = max(edge, float(state['single_copy_edge_mm']))
     feature = _feature_edge_mm(brim_policy, state)
     # The brim/feature budget is added to the edge clearance once: the usable
     # area is bed - 2 * (edge + feature) per axis, never shrunk twice.
@@ -678,7 +683,7 @@ def per_part_fit(source, bed=None, height=None, exclusions=None, brim_policy=Non
                             spot = _placement(grown, bed_x, bed_y, edge, exclusions)
                             if spot is None:
                                 continue
-                            placement = (round(spot[0] + feature, 3), round(spot[1] + feature, 3))
+                            placement = (spot[0] + feature, spot[1] + feature)
                         else:
                             spot = _placement(envelope, bed_x, bed_y, edge, exclusions)
                             if spot is None:
@@ -724,8 +729,8 @@ def per_part_fit(source, bed=None, height=None, exclusions=None, brim_policy=Non
                         if feature:
                             grown = (envelope[0] + 2 * feature, envelope[1] + 2 * feature)
                             spot = _placement(grown, bed_x, bed_y, edge, exclusions)
-                            spot = (round(spot[0] + feature, 3),
-                                    round(spot[1] + feature, 3)) if spot else None
+                            spot = (spot[0] + feature,
+                                    spot[1] + feature) if spot else None
                         else:
                             spot = _placement(envelope, bed_x, bed_y, edge, exclusions)
                         if spot is not None:
@@ -837,8 +842,11 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
     from . import plate_merge
     from .source_colors import inventory
 
-    bed_x, bed_y, height_limit = _bed_xy_height(bed, height)
-    bed = min(bed_x, bed_y)
+    bed_x, bed_y, height_limit = _bed_xy_height(bed, height, state=state)
+    bed_xy_pair = (bed_x, bed_y)
+    pack_edge = float((state or {}).get('merge_edge_margin_mm', plate_merge.EDGE_MARGIN_MM))
+    if (state or {}).get('single_copy_edge_mm') is not None:
+        pack_edge = max(pack_edge, float(state['single_copy_edge_mm']))
     manifest = inventory(source)
     if not manifest.get('parts'):
         return None
@@ -900,7 +908,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                        for oid, box in boxes.items()}
             if any(oid not in yaw_by_object and oid not in placement_by_object
                    and oid not in reorientation_by_object
-                   and plate_merge.pack({oid: extent}, bed) is None
+                   and plate_merge.pack({oid: extent}, bed_xy_pair, edge=pack_edge) is None
                    for oid, extent in extents.items()):
                 return None
             # Hulls for the polygon fallback (#221 P2): one shared helper with
@@ -953,13 +961,13 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
             # packing edge. Recomputing a rotated bound during export can
             # otherwise cross that edge by floating-point roundoff. This is
             # stricter than, not a relaxation of, the configured clearance.
-            polygon_edge = plate_merge.EDGE_MARGIN_MM + 0.000001
+            polygon_edge = pack_edge + 0.000001
 
             def polygon_corners(member_oids):
                 if hulls is None:
                     return None
                 return plate_merge.pack_polygon(
-                    {oid: hulls[oid] for oid in member_oids}, bed,
+                    {oid: hulls[oid] for oid in member_oids}, bed_xy_pair,
                     edge=polygon_edge, exclusions=exclusions_eff, feature=feature)
 
             def yawed_corners(member_oids, yaws):
@@ -976,7 +984,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                     if hull is None:
                         return None
                     trial[oid] = _rotate_hull_xy(hull, yaws[oid]) if oid in yaws else hull
-                return plate_merge.pack_polygon(trial, bed, edge=polygon_edge,
+                return plate_merge.pack_polygon(trial, bed_xy_pair, edge=polygon_edge,
                                                 exclusions=exclusions_eff, feature=feature)
 
             def transformed_corners(member_oids, yaws, reoriented):
@@ -1003,7 +1011,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                     if hull is None:
                         return None
                     trial[oid] = hull
-                return plate_merge.pack_polygon(trial, bed, edge=polygon_edge,
+                return plate_merge.pack_polygon(trial, bed_xy_pair, edge=polygon_edge,
                                                 exclusions=exclusions_eff, feature=feature)
 
             deferred_yaw = []
@@ -1029,7 +1037,7 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
                     members = list(current['objects']) + [oid]
                     if current['kind'] == 'rect' and oid not in placement_by_object:
                         candidate = {**current['objects'], oid: extents[oid]}
-                        if plate_merge.pack(candidate, bed) is not None:
+                        if plate_merge.pack(candidate, bed_xy_pair, edge=pack_edge) is not None:
                             current['objects'][oid] = extents[oid]
                             placed = True
                             break
@@ -1169,10 +1177,11 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
             # group is planned again with each such part tried first at its
             # lay-flat turn (see :func:`lay_flat_yaw`), and the result is
             # taken only when it needs fewer plates.
-            usable_side = bed - 2 * (plate_merge.EDGE_MARGIN_MM + feature)
+            usable_x = bed_x - 2 * (pack_edge + feature)
+            usable_y = bed_y - 2 * (pack_edge + feature)
             flat = _lay_flat_bins(objects, extents, fit_hulls, yaw_by_object,
                                   reorientation_by_object, exclusions_eff, yawed_corners,
-                                  usable_side * usable_side)
+                                  usable_x * usable_y)
             if flat is not None and len(flat) < len(bins):
                 bins = flat
                 for current in bins:
@@ -1248,6 +1257,24 @@ def split_plan_100(source, bed=None, height=None, exclusions=None, brim_policy=N
         alternative = designer_pose_plan(plan, report, by_object)
         if alternative:
             plan['designer_pose'] = alternative
+    from .printer_geometry import validate_split_plan_placements
+    single_edge = float((state or {}).get(
+        'single_copy_edge_mm',
+        settings.current().get('layout', {}).get('single_copy_edge_mm', pack_edge),
+    ))
+    try:
+        validate_split_plan_placements(
+            source,
+            plan,
+            {
+                'bed_mm': [bed_x, bed_y, height_limit],
+                'single_copy_edge_mm': single_edge,
+                'exclusions_mm': [list(rect) for rect in exclusions_eff],
+            },
+            manifest=manifest,
+        )
+    except Exception:
+        return None
     return plan
 
 

@@ -685,11 +685,18 @@ def _fit_state(state, job):
     if not printer_id:
         return state
     fit = {**state, 'printer_model': settings.by_id(printer_id)['model']}
-    volume = settings.view_for(printer_id)['printer']
+    view = settings.view_for(printer_id)
+    volume = view['printer']
     fit['bed_mm'] = [float(v) for v in volume['bed_mm'][:2]]
     # Do not inherit a stale height from the hardware record or process default.
     height = volume.get('max_print_height_mm')
     if height is None:
         raise settings.SettingsError(f'printer {printer_id!r} has no max_print_height_mm')
     fit['max_print_height_mm'] = float(height)
+    layout = view.get('layout')
+    if isinstance(layout, dict):
+        if layout.get('single_copy_edge_mm') is not None:
+            fit['single_copy_edge_mm'] = float(layout['single_copy_edge_mm'])
+        if layout.get('merge_edge_margin_mm') is not None:
+            fit['merge_edge_margin_mm'] = float(layout['merge_edge_margin_mm'])
     return fit

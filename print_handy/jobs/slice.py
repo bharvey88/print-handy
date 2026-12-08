@@ -1718,27 +1718,9 @@ def _slice_per_plate(job, job_path, src, manifest, decisions, view, plates, st, 
 
 
 def _resolved_printer_geometry(adapter, printer_id):
-    """Resolve a per-job build volume for the full-size split slicer.
-
-    Derived from this job's own roster entry (``adapter``), which carries its own
-    X/Y/Z build volume and the validated single-copy edge clearance. Resolving here
-    -- from the job's roster, not a process-default scalar bed -- means two jobs of
-    the same model keep their own dimensions and margins, a secondary U1 with
-    filament-only state cannot inherit the default printer, and an unknown or malformed
-    configuration fails by name here, before any Orca call.
-    """
-    try:
-        volume = adapter.build_volume()
-    except (KeyError, TypeError, ValueError, IndexError) as exc:
-        raise RuntimeError(f'printer {printer_id!r} has no valid configured build volume: {exc}') from exc
-    bed_x, bed_y = volume.bed_mm
-    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y, volume.max_height_mm)):
-        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume or height')
-    edge_mm = float(volume.single_copy_edge_mm)
-    if not math.isfinite(edge_mm) or edge_mm < 0:
-        raise RuntimeError(f'printer {printer_id!r} has invalid single-copy edge clearance')
-    return {'printer_id': printer_id, 'model': getattr(adapter, 'key', None),
-            'bed_mm': [bed_x, bed_y, float(volume.max_height_mm)], 'single_copy_edge_mm': edge_mm}
+    """Resolve a per-job build volume for the full-size split slicer."""
+    from ..core.printer_geometry import resolve_printer_geometry
+    return resolve_printer_geometry(printer_id=printer_id, adapter=adapter)
 
 
 def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
@@ -1809,15 +1791,29 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     geometry = _resolved_printer_geometry(adapter, printer_id)
     bed_x, bed_y, bed_z = geometry['bed_mm']
     edge_mm = geometry['single_copy_edge_mm']
-    # Configuration supplies geometry; physical state supplies filament evidence.
-    # Preserve state slots rather than replacing them with the configured slot count.
-    printer_settings = adapter.config.get('printer', {}) if hasattr(adapter, 'config') else {}
-    st = {**printer_settings, **st, 'bed_mm': list(geometry['bed_mm'])}
+    # Configuration supplies geometry; physical state supplies filament and nozzle evidence.
+    # Never copy nozzle, spool, or temperatures from printer defaults into physical state.
+    st = {**st, 'bed_mm': [bed_x, bed_y], 'max_print_height_mm': bed_z}
     view = _per_part_view(manifest, decisions)
     slots = sorted(set(_part_slots(view, manifest).values()))
     if len(slots) != 1:
         raise RuntimeError('full-size split plan requires one physical filament slot or toolhead')
     slot = slots[0]
+    source_sha = file_sha256(src)
+    decision_sha = decisions_digest(decisions)
+    from ..core.printer_geometry import verify_split_plan_binding
+    verify_split_plan_binding(
+        plan,
+        printer_id=printer_id,
+        adapter=adapter,
+        geometry=geometry,
+        source_sha256=source_sha,
+        expected_parts=expected,
+        slot=slot,
+        decision_sha=decision_sha,
+        slice_approval=job.get('slice_approval'),
+        job_printer_model=job.get('printer_model'),
+    )
     multi_tool = bool(adapter.key == 'snapmaker.u1' and adapter.multi_tool)
     selection = None
     if multi_tool:
@@ -1832,8 +1828,6 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     work = Path(job_path).parent
     derived = work / 'derived'
     derived.mkdir(exist_ok=True)
-    source_sha = file_sha256(src)
-    decision_sha = decisions_digest(decisions)
     artifacts = []
     for index, keys in enumerate(plates, 1):
         plate = derived / f'full_size_split_{index}.3mf'
@@ -2151,11 +2145,20 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
                                    f'not only selected tool T{slot - 1}')
         else:
             out, provenance, configs = slice_model(plate, slice_dir, st, preserve_layout=True,
-                                                   filament_slot=slot, **_support_kw(job, supports),
+                                                   filament_slot=slot, adapter=adapter,
+                                                   **_support_kw(job, supports),
                                                    **_edit_kw(job))
             finalize_multicolor(out, None, st, {'0': slot}, adapter=adapter)
-        check = verify_gcode_offline(out, st, adapter,
-                                     **({} if multi_tool else {'slot': slot}))
+        recorded_temps = None
+        if isinstance(provenance, dict) and isinstance(provenance.get('temperatures'), dict):
+            recorded_temps = dict(provenance['temperatures'])
+            layers = provenance.get('layer_temperatures')
+            if isinstance(layers, dict):
+                if layers.get('nozzle') is not None:
+                    recorded_temps['nozzle_initial_layer'] = layers['nozzle']
+                if layers.get('bed') is not None:
+                    recorded_temps['bed_initial_layer'] = layers['bed']
+        check = verify_gcode_offline(out, st, adapter, slot=slot, recorded_temps=recorded_temps)
         artifacts.append({'slot': slot, 'plate_id': index, 'binding_key': f'{index}:{slot}',
                           'part_keys': keys, 'plate': str(plate), 'gcode': str(out),
                           **({'tool_mapping': mapping} if multi_tool else {}),

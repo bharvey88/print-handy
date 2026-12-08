@@ -1868,6 +1868,17 @@ def export_single_color_plate(source, target, decisions, part_keys, bed=BED_MM, 
             raise RuntimeError('merged placement does not fit the target printer bed')
         if any(b[2][1] > bed_z for b in moved):
             raise RuntimeError('part group exceeds the target printer height')
+        exclusions = [tuple(float(v) for v in rect) for rect in (geometry or {}).get('exclusions_mm') or ()]
+        if exclusions:
+            from . import orca_adapter
+            from .printer_geometry import check_exclusions_for_hulls
+            with zipfile.ZipFile(source) as archive:
+                hulls_by_oid = {}
+                for oid in selected:
+                    pts = _world_points(archive, {oid}, worlds.get(str(oid)))
+                    shifted_xy = [(p[0] + shift[oid][0], p[1] + shift[oid][1]) for p in pts]
+                    hulls_by_oid[str(oid)] = orca_adapter._hull(shifted_xy)
+            check_exclusions_for_hulls(hulls_by_oid, exclusions)
         placed = [(min(b[a][0] for b in moved), max(b[a][1] for b in moved)) for a in range(2)]
     else:
         if maximum[2] - minimum[2] > bed_z:
@@ -1892,6 +1903,17 @@ def export_single_color_plate(source, target, decisions, part_keys, bed=BED_MM, 
             raise RuntimeError('part group does not fit the target printer bed without cropping')
         if placement is not None and any(abs(placed[axis][0] - placement[axis]) > 1e-6 for axis in range(2)):
             raise RuntimeError('placed plate does not start at the recorded placement')
+        exclusions = [tuple(float(v) for v in rect) for rect in (geometry or {}).get('exclusions_mm') or ()]
+        if exclusions:
+            from . import orca_adapter
+            from .printer_geometry import check_exclusions_for_hulls
+            with zipfile.ZipFile(source) as archive:
+                hulls_by_oid = {}
+                for oid in selected:
+                    pts = _world_points(archive, {oid}, world)
+                    shifted_xy = [(p[0] + shift[0], p[1] + shift[1]) for p in pts]
+                    hulls_by_oid[str(oid)] = orca_adapter._hull(shifted_xy)
+            check_exclusions_for_hulls(hulls_by_oid, exclusions)
     model_bytes = payload['3D/3dmodel.model']
     # A plain core 3MF (#716) has no slicer metadata: every object already
     # prints with logical filament 1. Synthesize the minimal settings the
