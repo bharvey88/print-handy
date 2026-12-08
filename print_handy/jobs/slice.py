@@ -1717,6 +1717,31 @@ def _slice_per_plate(job, job_path, src, manifest, decisions, view, plates, st, 
     return [row['gcode'] for row in artifacts]
 
 
+def _resolved_printer_geometry(adapter, printer_id):
+    """One resolved per-job build-volume contract, shared by fit, export, slicing and offline checks.
+
+    Derived from this job's own roster entry (``adapter``), which carries its own
+    X/Y/Z build volume and the validated single-copy edge clearance. Resolving here
+    -- from the job's roster, not a process-default scalar bed -- means two jobs of
+    the same model keep their own dimensions and margins, a secondary U1 with
+    filament-only state cannot inherit the default printer, and an unknown or malformed
+    configuration fails by name here, before any Orca call.
+    """
+    try:
+        volume = adapter.build_volume()
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise RuntimeError(f'printer {printer_id!r} has no valid configured build volume: {exc}') from exc
+    bed_x, bed_y = volume.bed_mm
+    if (not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y))
+            or not math.isfinite(volume.max_height_mm)):
+        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y build volume or height')
+    edge_mm = float(volume.single_copy_edge_mm)
+    if not math.isfinite(edge_mm) or edge_mm < 0:
+        raise RuntimeError(f'printer {printer_id!r} has invalid single-copy edge clearance')
+    return {'printer_id': printer_id, 'model': getattr(adapter, 'key', None),
+            'bed_mm': [bed_x, bed_y, float(volume.max_height_mm)], 'single_copy_edge_mm': edge_mm}
+
+
 def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     """Slice the exact intake-approved authored-size part groups, disk only."""
     import uuid
@@ -1774,40 +1799,26 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
     # Physical printer state carries filament and telemetry, not the configured
     # build volume. Resolve geometry from this job's selected roster entry so
     # a secondary U1 with filament-only state cannot inherit the default printer.
-    from .. import settings
     printer_id = _job_printer_id(job)
     if not printer_id:
         raise RuntimeError('full-size split plan has no bound printer id; geometry cannot be resolved safely')
-    configured = settings.view_for(printer_id)
-    printer_settings = configured.get('printer') or {}
-    raw_bed = printer_settings.get('bed_mm')
-    if not isinstance(raw_bed, (list, tuple)) or len(raw_bed) < 2:
-        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y build volume')
-    try:
-        bed_x, bed_y = float(raw_bed[0]), float(raw_bed[1])
-        bed_z = float(printer_settings['max_print_height_mm'])
-    except (KeyError, TypeError, ValueError, IndexError) as exc:
-        raise RuntimeError(f'printer {printer_id!r} has no valid configured X/Y/Z build volume') from exc
-    if not all(math.isfinite(v) and v > 0 for v in (bed_x, bed_y, bed_z)):
-        raise RuntimeError(f'printer {printer_id!r} has invalid configured X/Y/Z build volume')
-    configured_layout = configured.get('layout') or {}
-    try:
-        edge_mm = float(configured_layout['single_copy_edge_mm'])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError(f'printer {printer_id!r} has no validated single-copy edge clearance') from exc
-    if not math.isfinite(edge_mm) or edge_mm < 0:
-        raise RuntimeError(f'printer {printer_id!r} has invalid single-copy edge clearance')
+    adapter = _job_adapter(job)
+    # One per-job build-volume contract (see _resolved_printer_geometry): derive X/Y/Z,
+    # the validated single-copy edge and the model from this job's own roster entry so a
+    # secondary U1 with filament-only state cannot inherit the default printer, and two
+    # jobs of the same model keep their own dimensions.
+    geometry = _resolved_printer_geometry(adapter, printer_id)
+    bed_x, bed_y, bed_z = geometry['bed_mm']
+    edge_mm = geometry['single_copy_edge_mm']
     # Configuration supplies geometry; physical state supplies filament evidence.
     # Preserve state slots rather than replacing them with the configured slot count.
-    geometry = {'printer_id': printer_id, 'model': printer_settings.get('model'),
-                'bed_mm': [bed_x, bed_y, bed_z], 'single_copy_edge_mm': edge_mm}
-    st = {**printer_settings, **st, 'bed_mm': list(raw_bed)}
+    printer_settings = adapter.config.get('printer', {}) if hasattr(adapter, 'config') else {}
+    st = {**printer_settings, **st, 'bed_mm': list(geometry['bed_mm'])}
     view = _per_part_view(manifest, decisions)
     slots = sorted(set(_part_slots(view, manifest).values()))
     if len(slots) != 1:
         raise RuntimeError('full-size split plan requires one physical filament slot or toolhead')
     slot = slots[0]
-    adapter = _job_adapter(job)
     multi_tool = bool(adapter.key == 'snapmaker.u1' and adapter.multi_tool)
     selection = None
     if multi_tool:
