@@ -310,6 +310,19 @@ def test_multi_slot_merge_other_slot_gets_its_own_plate(tmp_path):
     assert settings.count('<plate>') == 1 and 'value="2"' in settings
 
 
+def test_item_shift_cannot_move_part_above_configured_z_limit(tmp_path):
+    from print_handy.core import color_geometry
+    source = tmp_path / 'z-limit.3mf'
+    _source(source, {'1': (40, 40, 10)}, [['1']])
+    manifest = source_colors.inventory(source)
+    decisions = _two_slot_decisions(manifest)
+    geometry = {'bed_mm': [220, 220, 220], 'single_copy_edge_mm': 1}
+    with pytest.raises(RuntimeError, match='target printer height'):
+        color_geometry.export_single_color_plate(
+            source, tmp_path / 'above.3mf', decisions, [manifest['parts'][0]['key']],
+            item_shifts={'1': [0, 0, 215]}, geometry=geometry)
+
+
 def test_multi_slot_item_shifts_must_name_exactly_selected_objects(tmp_path):
     from print_handy.core import color_geometry
     source = tmp_path / 's.3mf'
