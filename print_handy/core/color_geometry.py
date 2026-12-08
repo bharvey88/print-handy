@@ -1866,7 +1866,7 @@ def export_single_color_plate(source, target, decisions, part_keys, bed=BED_MM, 
         if any(b[0][0] < 0 or b[0][1] > bed_x - margin or b[1][0] < 0 or b[1][1] > bed_y - margin
                for b in moved) or any(b[2][0] < -1e-3 for b in moved):
             raise RuntimeError('merged placement does not fit the target printer bed')
-        if any(b[2][1] - b[2][0] > bed_z for b in moved):
+        if any(b[2][1] > bed_z for b in moved):
             raise RuntimeError('part group exceeds the target printer height')
         placed = [(min(b[a][0] for b in moved), max(b[a][1] for b in moved)) for a in range(2)]
     else:
