@@ -42,6 +42,7 @@ import threading
 import unittest
 import zlib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -82,6 +83,34 @@ FAKE_SNAPSHOT = {
 TOKEN = "smoke-token-value"
 JPEG_BYTES = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
               b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\x09\x09\x08\x0a\x0c\x14\x0d\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a\x1f\x1e\x1d\x1a\x1c\x1c $.,\"wxyz\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\xff\xc4\x00\xb5\x10\x00\x02\x01\x03\x03\x02\x04\x03\x05\x05\x04\x04\x00\x00\x01\x7d\x01\x02\x03\x00\x04\x11\x05\x12\x21\x31\x41\x06\x13\x51\x61\x07\x61\x71\x14\x22\x32\x81\x91\xa1\x08\x23\x42\xb1\xc1\x15\x52\xd1\xf0\x24\x33\x62\x72\x82\x09\x0a\x16\x17\x18\x19\x1a\x25\x26\x27\x28\x29\x2a\x34\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\xfb\xd2\x8a\x28\x03\xff\xd9")
+
+
+# Window properties a bare identifier silently falls through to when the local
+# it meant is out of scope: window.name is "" and no error is raised. No Web UI
+# script means any of them, so every read or write is reported with the page
+# and the calling script position. window.top cannot be redefined.
+AMBIENT_GLOBALS = ("name", "status", "event", "length", "parent", "self", "closed",
+                   "origin", "opener", "frames", "external", "screen")
+AMBIENT_GLOBALS_PROBE = r"""(() => {
+  const report = (prop, how) => {
+    const caller = (new Error().stack || '').split('\n')[3] || '';
+    window.__phAmbientGlobal(prop, how, caller.trim());
+  };
+  for (const prop of %s) {
+    const own = Object.getOwnPropertyDescriptor(window, prop);
+    if (!own || !own.configurable || !own.get) continue;
+    Object.defineProperty(window, prop, {configurable: true, enumerable: own.enumerable,
+      get() { report(prop, 'read'); return own.get.call(window); },
+      set(value) { report(prop, 'write'); if (own.set) own.set.call(window, value); }});
+  }
+})();""" % json.dumps(AMBIENT_GLOBALS)
+# (page path, global, read or write) findings that are known and tolerated.
+EXPECTED_AMBIENT_GLOBALS = {
+    # The settings script reads `name` outside show(), so it gets window.name
+    # and hides the restart control on every tab. A separate change fixes that
+    # line; delete this entry when it lands.
+    ("/config", "name", "read"),
+}
 
 
 @unittest.skipUnless(BROWSER_SMOKE, GATE_REASON)
@@ -131,12 +160,17 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self._expected_settings_refusal = False
         self.page.on("console", self._record_console_error)
         self.page.on("response", self._record_response_error)
+        self.ambient_globals = []
+        self.page.expose_binding("__phAmbientGlobal", self._record_ambient_global)
+        self.page.add_init_script(AMBIENT_GLOBALS_PROBE)
 
     def tearDown(self):
         self.assertEqual(self.page_errors, [],
                          "no uncaught JavaScript errors on any visited page")
         self.assertEqual(self.console_errors, [],
                          "no console errors or unexpected HTTP errors on any visited page")
+        self.assertEqual(self.ambient_globals, [],
+                         "a page script reached a window global by a bare name")
 
     # -- helpers -------------------------------------------------------
 
@@ -325,6 +359,18 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         for marker in ("Can I slice this?", "Confirm before slicing", "Slice summary"):
             self.assertIn(marker, text)
 
+    def test_ambient_global_probe_sees_every_listed_global(self):
+        # A browser that stops exposing one of these as a configurable own
+        # property would turn the probe off for it without any error.
+        script = "(function(){return [%s];})();" % ",".join(AMBIENT_GLOBALS)
+        self.page.route(self.base + "/ambient-probe", lambda route: route.fulfill(
+            body=f"<!doctype html><script>{script}</script>", content_type="text/html"))
+        self.page.goto(self.base + "/ambient-probe")
+        self.page.evaluate("0")
+        self.assertEqual(sorted(prop for _path, prop, _how, _caller in self.ambient_globals),
+                         sorted(AMBIENT_GLOBALS))
+        self.ambient_globals.clear()
+
     def test_login_page_renders_with_a_token_form(self):
         self.page.goto(self.base + "/login")
         self.assertEqual(self.page.title() != "", True)
@@ -377,6 +423,11 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
             if "status of 400" in text and self._is_expected_refusal(message.location.get("url")):
                 return
             self.console_errors.append(text)
+
+    def _record_ambient_global(self, source, prop, how, caller):
+        path = urlsplit(source["frame"].url).path
+        if (path, prop, how) not in EXPECTED_AMBIENT_GLOBALS:
+            self.ambient_globals.append((path, prop, how, caller))
 
     def _record_response_error(self, response):
         expected = (self._is_expected_refusal(response.url) and response.status == 400
