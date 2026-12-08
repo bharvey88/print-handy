@@ -3893,6 +3893,7 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
             rotate_100 = (any(float(r.get('scale') or 0) >= 0.995 and not r.get('supports')
                               for r in options.get('rotations') or [])
                           or bool(options.get('rearrange_100')))
+            split_validation_failed = False
             try:
                 if rotate_100 or single_body or split_unsupported or split_geometry is None:
                     raise LookupError('a 100% one-plate fit exists, or split geometry is unavailable')
@@ -3904,14 +3905,16 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                                                   voice=_voice('split', source, iid))
                 if split_plan is not None and split_geometry is not None:
                     from .printer_geometry import validate_split_plan_placements
+                    split_validation_failed = True
                     await fit_status.run('verifying split plate placements',
                                          _heavy(validate_split_plan_placements, path,
                                                 split_plan, split_geometry, manifest),
                                          voice=_voice('split', source, iid))
+                    split_validation_failed = False
             except Exception:
                 split_plan = None
             try:
-                if rotate_100 or split_plan or single_body or split_unsupported or split_geometry is None:
+                if rotate_100 or split_plan or single_body or split_unsupported or split_geometry is None or split_validation_failed:
                     # A concrete split plan supersedes the generic "parts can be
                     # separated" offer, so that check is only needed without one.
                     raise LookupError('a split plan or a 100% one-plate fit already answers this')
