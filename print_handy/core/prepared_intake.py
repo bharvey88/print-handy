@@ -3887,25 +3887,15 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                     split_geometry = resolve_printer_geometry(
                         printer_id=latest.get('printer_id'), adapter=split_adapter)
                 except Exception:
-                    raw_bed = fit_state.get('bed_mm') or BED
-                    bed_x = float(raw_bed[0])
-                    bed_y = float(raw_bed[1]) if len(raw_bed) > 1 else bed_x
-                    split_geometry = {
-                        'printer_id': latest.get('printer_id'),
-                        'model': getattr(split_adapter, 'key', None),
-                        'bed_mm': [bed_x, bed_y, float(fit_state.get('max_print_height_mm') or MAX_HEIGHT_MM)],
-                        'single_copy_edge_mm': float(fit_state.get('single_copy_edge_mm', 1.0)),
-                        'merge_edge_margin_mm': float(fit_state.get('merge_edge_margin_mm', 1.0)),
-                        'exclusions_mm': [],
-                    }
+                    logger.exception('Cannot resolve target printer geometry for split planning')
             # A full-size single-plate answer (a plain rotation, or every part
             # rearranged onto one plate) ends the search: no split checks.
             rotate_100 = (any(float(r.get('scale') or 0) >= 0.995 and not r.get('supports')
                               for r in options.get('rotations') or [])
                           or bool(options.get('rearrange_100')))
             try:
-                if rotate_100 or single_body or split_unsupported:
-                    raise LookupError('a 100% one-plate fit exists, or there is nothing to split')
+                if rotate_100 or single_body or split_unsupported or split_geometry is None:
+                    raise LookupError('a 100% one-plate fit exists, or split geometry is unavailable')
                 split_plan = await fit_status.run('trying a split onto separate plates at 100%',
                                                   _heavy(split_fit.split_plan_100, path,
                                                          fit_state.get('bed_mm') or BED,
@@ -3921,7 +3911,7 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
             except Exception:
                 split_plan = None
             try:
-                if rotate_100 or split_plan or single_body or split_unsupported:
+                if rotate_100 or split_plan or single_body or split_unsupported or split_geometry is None:
                     # A concrete split plan supersedes the generic "parts can be
                     # separated" offer, so that check is only needed without one.
                     raise LookupError('a split plan or a 100% one-plate fit already answers this')
