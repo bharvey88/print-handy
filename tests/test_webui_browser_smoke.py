@@ -540,6 +540,134 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertIn("Design turn 2", self.page.locator("ol.chat-log").inner_text())
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
 
+    def _held_turns(self):
+        """Double BotCore.process: a turn asks one question when its text ends
+        in "?", otherwise it stays busy until the test ends. Returns
+        reply(text, sent): a bot reply, through service.adapter.send, into the
+        conversation the message ``sent`` was typed in."""
+        import asyncio
+        import time
+        from unittest import mock
+
+        from print_handy.bot import runtime, web
+        from print_handy.core import link_intake
+        from print_handy.webui import server as web_server
+
+        service = web_server.chat_service_for(self.httpd)
+        self.addCleanup(service.close)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        scopes = {}
+
+        async def turn(event, **kwargs):
+            scopes[event.text] = event.source.thread_id
+            if event.text.endswith("?"):
+                await link_intake.ask(service.adapter, event.source, runtime.session_key(event.source),
+                                      "Which color?", ["Black", "White"])
+            else:
+                await asyncio.get_running_loop().run_in_executor(None, release.wait, 60)
+
+        held = mock.patch.object(service.core, "process", turn)
+        held.start()
+        self.addCleanup(held.stop)
+
+        def reply(text, sent):
+            deadline = time.time() + 10
+            while not any(sent in typed for typed in scopes) and time.time() < deadline:
+                time.sleep(0.05)
+            [scope] = [scope for typed, scope in scopes.items() if sent in typed]
+            asyncio.run_coroutine_threadsafe(service.adapter.send(
+                web.CHAT_ID, text, metadata={"thread_id": scope}), service._loop).result(10)
+
+        return reply
+
+    def _logged_in_page(self, **options):
+        """A page in its own browser context: its own login, so its own chat."""
+        context = self.browser.new_context(**options)
+        page = context.new_page()
+        page.on("pageerror", lambda exc: self.page_errors.append(str(exc)))
+        page.goto(self.base + "/login")
+        page.fill('input[name="token"]', TOKEN)
+        page.click('button[type="submit"], input[type="submit"]')
+        page.wait_for_load_state("load")
+        return context, page
+
+    def test_typed_text_and_focus_survive_an_incoming_reply(self):
+        """#1763: a reply patches the transcript in place; a half-typed message
+        and the focus stay where they were, and the page does not reload."""
+        reply = self._held_turns()
+        self.login()
+        self.page.goto(self.base + "/chat")
+        self.page.fill("#c-text", "slice the widget")
+        self.page.locator("form.chat-composer button[type=submit]").click()
+        self.page.locator("#live-region .chat-working").wait_for()
+        self.page.evaluate("window.__sameDocument = true")
+        self.page.fill("#c-text", "and make it blue")
+        reply("Sliced. Ready when you are.", "slice the widget")
+        self.page.locator("#live-region", has_text="Sliced. Ready when you are.").wait_for(timeout=15000)
+        self.assertTrue(self.page.evaluate("window.__sameDocument === true"))
+        self.assertEqual(self.page.input_value("#c-text"), "and make it blue")
+        self.assertEqual(self.page.evaluate("document.activeElement.id"), "c-text")
+
+    def test_chat_workflow_and_designs_follow_events_and_fall_back_without_them(self):
+        """#1755: each page shows a reply the event stream announces; with the
+        stream blocked it still does by its poll, and with JavaScript off by
+        its no-script refresh."""
+        self.settings_data["llm"] = {"chat_url": "http://design.test/v1", "model": "fake",
+                                     "api_key_env": "LLM_API_KEY", "timeout_s": 20}
+        self.settings_data["design"] = {"enabled": True, "model": "fake", "timeout_s": 30}
+        reply = self._held_turns()
+        # page: (its name, where its message is typed, the box, the form, its poll)
+        pages = {"/chat": ("chat", "/chat", "#c-text", "form.chat-composer", "/chat/state"),
+                 "/workflow": ("workflow", "/chat", "#c-text", "form.chat-composer", "/workflow/state"),
+                 "/chat?view=design": ("design", "/chat?view=design", "#d-text", "form.design-composer",
+                                       "/chat/state?view=design")}
+        for path, (name, start, box, form, poll) in pages.items():
+            for mode in ("events", "stream down", "no script"):
+                with self.subTest(page=path, mode=mode):
+                    context, page = self._logged_in_page(java_script_enabled=mode != "no script")
+                    try:
+                        self._reply_shows(reply, context, page, path, mode, start=start, box=box,
+                                          form=form, poll=poll, sent=f"{mode} in the {name} page")
+                    finally:
+                        context.close()
+
+    def _reply_shows(self, reply, context, page, path, mode, *, start, box, form, poll, sent):
+        held_poll = mode == "events" and path != "/chat"
+        # On /chat the message asks a question: the poll stops while one is
+        # open, so only a stream event brings the reply in.
+        asks = mode == "events" and path == "/chat"
+        if mode == "stream down":
+            context.route(lambda url: "/api/v1/events" in url, lambda route: route.abort())
+        frozen = {}
+        if held_poll:
+            # The reload pages' poll is held at the state the page was
+            # rendered with, so only a stream event reloads them.
+            def freeze(route):
+                frozen.setdefault("state", route.fetch().json())
+                route.fulfill(json=frozen["state"])
+
+            context.route(lambda url: url.endswith(poll), freeze)
+        polled = []
+        page.on("request", lambda request: polled.append(request.url) if poll in request.url else None)
+        sent += "?" if asks else ""
+        page.goto(self.base + start)
+        page.fill(box, sent)
+        page.locator(f"{form} button[type=submit]").click()
+        page.wait_for_load_state("load")
+        page.goto(self.base + path)
+        if asks:
+            page.locator(".chat-prompt").wait_for(timeout=15000)
+            page.wait_for_timeout(1500)
+            before = len(polled)
+            page.wait_for_timeout(2000)
+            self.assertEqual(len(polled), before, "the poll stopped once the question was open")
+        while held_poll and "state" not in frozen:
+            page.wait_for_timeout(100)
+        text = f"Reply to {sent}"
+        reply(text, sent)
+        page.locator("body", has_text=text).wait_for(timeout=20000)
+
 
     def test_spools_page_has_no_horizontal_overflow_across_phone_and_tablet_widths(self):
         """#1762: Spools page passes layout audit at 375 / 390 / 430 / 768 and formats weights in whole grams."""
