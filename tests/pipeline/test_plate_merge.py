@@ -73,7 +73,7 @@ def _job(tmp_path, source, plate_mode=None):
 def _fake_slice(estimate='2h 10m 0s'):
     calls = []
 
-    def fake(source, folder, state, brim=None, first_layer=False, color_decisions=None, preserve_layout=False, filament_slot=None, item_shifts=None):
+    def fake(source, folder, state, brim=None, first_layer=False, color_decisions=None, preserve_layout=False, filament_slot=None, item_shifts=None, adapter=None):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(source) as archive:
