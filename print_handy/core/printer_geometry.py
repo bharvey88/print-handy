@@ -290,7 +290,7 @@ def verify_split_plan_binding(
             raise refuse('split approval scale does not match the saved full_size_split_plan')
 
     if 'binding' not in plan:
-        return
+        raise refuse('saved full_size_split_plan binding is missing; legacy plans require a fresh verified offer')
     binding = plan.get('binding')
     if not isinstance(binding, dict) or binding.get('schema') != 'split_plan_binding_v1':
         raise refuse('saved full_size_split_plan binding is missing or has an unknown schema')
