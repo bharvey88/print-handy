@@ -153,7 +153,7 @@ def _run_split(tmp_path, monkeypatch, printer_id):
         out.write_text('; estimated printing time (normal mode) = 1h 0m 0s\n'
                        f'T{slot - 1}\nG1 X1 Y1 Z0.2\n')
         seen['st'] = state_arg
-        seen['adapter_key'] = kwargs['adapter'].key
+        seen['adapter_key'] = adapter.key
         return out, {'tool_mapping': {str(slot - 1): slot}}, []
 
     monkeypatch.setattr(orca_adapter, 'slice_model', fake_orca)
