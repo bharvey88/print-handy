@@ -325,7 +325,8 @@ def validate_split_plan_placements(
                 shift_map = {str(k): [float(v) for v in vals] for k, vals in shifts_entry.items()}
                 hulls_by_oid = {}
                 for oid in sorted(selected):
-                    mat = worlds.get(oid)
+                    rotation = worlds.get(oid)
+                    mat = color_geometry.fit_transform({'rotation': rotation}) if rotation is not None else None
                     own = color_geometry._world_bounds(archive, {oid}, mat)
                     box = [(min(b[a][0] for b in own), max(b[a][1] for b in own)) for a in range(3)]
                     moved = [(box[a][0] + shift_map[oid][a], box[a][1] + shift_map[oid][a]) for a in range(3)]
