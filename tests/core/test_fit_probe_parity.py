@@ -240,6 +240,23 @@ def test_split_planner_reads_the_job_printers_exclusions(monkeypatch):
     assert split_fit._declared_exclusions({'printer_model': 'other-fixture'}) == []
 
 
+def test_intake_split_planner_receives_xy_and_height():
+    import ast
+    import inspect
+    from print_handy.core import prepared_intake as pi
+
+    tree = ast.parse(inspect.getsource(pi))
+    calls = [node for node in ast.walk(tree)
+             if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == '_heavy'
+             and node.args and isinstance(node.args[0], ast.Attribute)
+             and node.args[0].attr == 'split_plan_100']
+    assert len(calls) == 1
+    bed = calls[0].args[2]
+    # No scalar X bed: the call must pass the full pair without integer truncation.
+    assert not isinstance(bed, ast.Call) or getattr(bed.func, 'id', None) != 'int'
+    assert any(keyword.arg == 'height' for keyword in calls[0].keywords)
+
+
 def test_every_intake_fit_probe_gets_the_job_printer_state():
     # #1232 moved four probes onto fit_state; the inch-size search, the rotations and
     # smaller-sizes search and the 100% split planner still read the default printer's
