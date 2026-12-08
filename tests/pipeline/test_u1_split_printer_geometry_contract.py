@@ -49,8 +49,9 @@ printers:
     max_print_height_mm: 240
 """
 
-_EXPECTED_BED = {'flashforge-ad5x': 220.0, 'u1a': 270.0, 'u1b': 260.0}
-_EXPECTED_HEIGHT = {'flashforge-ad5x': 260.0, 'u1a': 270.0, 'u1b': 240.0}
+EXPECTED_BED = {'flashforge-ad5x': 220.0, 'u1a': 270.0, 'u1b': 260.0}
+EXPECTED_HEIGHT = {'flashforge-ad5x': 260.0, 'u1a': 270.0, 'u1b': 240.0}
+EXPECTED_ADAPTER = {'flashforge-ad5x': 'flashforge.ad5x', 'u1a': 'snapmaker.u1', 'u1b': 'snapmaker.u1'}
 
 
 def _volume(bed=(270, 270), height=270.0, edge=1.0, multi=3.0):
@@ -85,22 +86,19 @@ def test_resolved_geometry_valid():
 
 
 def test_resolved_geometry_missing_height_fails_by_name():
-    volume = _volume()
-    adapter = _FakeAdapter(volume, raise_on_build=True)
+    adapter = _FakeAdapter(_volume(), raise_on_build=True)
     with pytest.raises(RuntimeError, match='no valid configured build volume'):
         _resolved_printer_geometry(adapter, 'u1')
 
 
 def test_resolved_geometry_nonpositive_bed_fails():
-    volume = _volume(bed=(0, 270))
     with pytest.raises(RuntimeError, match='invalid configured X/Y build volume'):
-        _resolved_printer_geometry(_FakeAdapter(volume), 'u1')
+        _resolved_printer_geometry(_FakeAdapter(_volume(bed=(0, 270))), 'u1')
 
 
 def test_resolved_geometry_negative_edge_fails():
-    volume = _volume(edge=-0.5)
     with pytest.raises(RuntimeError, match='invalid single-copy edge clearance'):
-        _resolved_printer_geometry(_FakeAdapter(volume), 'u1')
+        _resolved_printer_geometry(_FakeAdapter(_volume(edge=-0.5)), 'u1')
 
 
 # --------------------------------------------------------------------------- #
@@ -122,10 +120,10 @@ def _run_split(tmp_path, monkeypatch, printer_id):
     plan = split_fit.split_plan_100(source, bed=(270, 270, 270))
     assert plan is not None and len(plan['plates']) == 2
 
+    adapter = use_model(monkeypatch, EXPECTED_ADAPTER[printer_id])
+    slot = 3
     # Filament-only state: no bed_mm / height -- geometry must come from the roster.
     state = {'filament_slots': json.loads(STATE.read_text())['filament_slots']}
-    adapter = use_model(monkeypatch, 'snapmaker.u1')
-    slot = 3
     selection = jobs_filament.resolve_filament_selection(
         state, dict(state['filament_slots'][str(slot)], slot=slot))
     decisions = {
@@ -152,7 +150,8 @@ def _run_split(tmp_path, monkeypatch, printer_id):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         out = folder / 'plate_1.gcode'
-        out.write_text('; estimated printing time (normal mode) = 1h 0m 0s\nT0\nG1 X1 Y1 Z0.2\n')
+        out.write_text('; estimated printing time (normal mode) = 1h 0m 0s\n'
+                       f'T{slot - 1}\nG1 X1 Y1 Z0.2\n')
         seen['st'] = state_arg
         seen['adapter_key'] = kwargs['adapter'].key
         return out, {'tool_mapping': {str(slot - 1): slot}}, []
@@ -162,14 +161,15 @@ def _run_split(tmp_path, monkeypatch, printer_id):
     return seen
 
 
-@pytest.mark.parametrize('printer_id, bed, height',
-                         [(k, v, _EXPECTED_HEIGHT[k]) for k, v in _EXPECTED_BED.items()],
-                         ids=list(_EXPECTED_BED))
-def test_each_printer_resolves_own_geometry(tmp_path, monkeypatch, printer_id, bed, height):
+@pytest.mark.parametrize('printer_id, bed, height, adapter',
+                         [(k, EXPECTED_BED[k], EXPECTED_HEIGHT[k], EXPECTED_ADAPTER[k])
+                          for k in EXPECTED_BED],
+                         ids=list(EXPECTED_BED))
+def test_each_printer_resolves_own_geometry(tmp_path, monkeypatch, printer_id, bed, height, adapter):
     _load_roster(tmp_path, monkeypatch)
     seen = _run_split(tmp_path, monkeypatch, printer_id)
+    assert seen['adapter_key'] == adapter
     # Geometry came from the roster entry, NOT from the (empty) filament-only state.
-    assert seen['adapter_key'] == 'snapmaker.u1'
     assert seen['st']['bed_mm'][0] == bed
     assert seen['st']['max_print_height_mm'] == height
 
