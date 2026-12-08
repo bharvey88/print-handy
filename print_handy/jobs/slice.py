@@ -2134,7 +2134,8 @@ def _slice_full_size_split(job, job_path, src, manifest, decisions, st):
             out, provenance, configs = slice_model(plate, slice_dir, st,
                                                    color_decisions=plate_decisions,
                                                    object_ids={str(oid) for oid in report['object_ids']},
-                                                   adapter=adapter, preserve_layout=True, **_support_kw(job, supports),
+                                                   adapter=adapter, preserve_layout=True, towerless=True,
+                                                   **_support_kw(job, supports),
                                                    **_edit_kw(job))
             mapping = {str(tool): int(head) for tool, head
                        in (provenance.get('tool_mapping') or {}).items()}
