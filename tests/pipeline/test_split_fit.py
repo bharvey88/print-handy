@@ -755,6 +755,27 @@ def _placed_hulls(source, shifts):
     return placed
 
 
+def test_polygon_split_preserves_fractional_proved_corners(tmp_path, monkeypatch):
+    source = tmp_path / 'fractional-corners.3mf'
+    _tri_source(source)
+    original = plate_merge.pack_polygon
+
+    def fractional_corners(*args, **kwargs):
+        corners = original(*args, **kwargs)
+        if corners is not None:
+            return {oid: (corner[0] + 0.0004, corner[1] + 0.0004)
+                    for oid, corner in corners.items()}
+        return None
+
+    monkeypatch.setattr(plate_merge, 'pack_polygon', fractional_corners)
+    plan = split_fit.split_plan_100(source, 220)
+    assert plan and plan['shifts_by_plate'][0]
+    # A packer's proved coordinates must not be rounded to a millimeter
+    # thousandth when they are serialized into the approved plan.
+    assert any(abs(value - round(value, 3)) > 0.0001
+               for shift in plan['shifts_by_plate'][0].values() for value in shift[:2])
+
+
 def test_split_plan_polygon_bins_triangles_onto_a_shared_plate(tmp_path):
     source = tmp_path / 'tri-split.3mf'
     _tri_source(source)
