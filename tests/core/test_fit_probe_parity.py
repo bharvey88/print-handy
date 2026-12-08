@@ -199,6 +199,22 @@ def test_every_printer_view_carries_its_own_height():
         assert height is not None and float(height) > 0, key
 
 
+def test_default_printer_fit_uses_config_not_stale_hardware(monkeypatch):
+    from print_handy.intake import fit_flow
+    monkeypatch.setattr(fit_flow.settings, 'by_id', lambda printer_id, data=None: {
+        'id': printer_id, 'model': 'fixture'})
+    monkeypatch.setattr(fit_flow.settings, 'default_printer_id', lambda data=None: 'first')
+    monkeypatch.setattr(fit_flow.settings, 'view_for', lambda printer_id, data=None: {
+        'printer': {'bed_mm': [260, 190], 'max_print_height_mm': 175}})
+    hardware = {'bed_mm': [220, 220], 'max_print_height_mm': 220,
+                'filament_slots': {'1': {'material': 'PLA'}}}
+    state = fit_flow._fit_state(hardware, {'printer_id': 'first'})
+    assert state['bed_mm'] == [260, 190]
+    assert state['max_print_height_mm'] == 175
+    assert state['filament_slots'] == hardware['filament_slots']
+    assert hardware['bed_mm'] == [220, 220]
+
+
 def test_intake_fit_state_keeps_the_default_printers_own_geometry(monkeypatch):
     from print_handy.core import prepared_intake as pi
     from print_handy.intake import fit_flow as intake_fit_flow
