@@ -987,6 +987,10 @@ class ScopedChat:
     def open_prompts(self):
         return self.service.open_prompts(self.scope, shared=self.shared)
 
+    def own_prompts(self):
+        """The open prompts this scope's own turns asked, without shared alerts."""
+        return self.service.open_prompts(self.scope, shared=False)
+
     def open_prompt(self):
         return self.service.open_prompt(self.scope, shared=self.shared)
 
