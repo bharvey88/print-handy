@@ -14,11 +14,10 @@ module keeps every old name as a wrapper over these.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 
-from . import _config
+from . import _config, state_file
 
 # Start claims stay shared on purpose: print-now writes them and every
 # listener reads them, keyed by the content-hashed remote file name;
@@ -163,17 +162,18 @@ def release_start_claim(filename, *, path=None, printer_id=None):
     Matching follows start_claim_time: print-now claims the uploaded name, the printer
     reports its own path for the same file. With a printer_id, only that printer's claim
     (or an unnamed one) goes; another printer's claim of the same name stays (#2036)."""
-    claims = _read(path)
-    if not claims:
-        return
-    kept = without_claim(claims, filename, printer_id)
-    if kept != claims:
-        try:
-            tmp = _path(path).with_suffix(".tmp")
-            tmp.write_text(json.dumps(kept))
-            os.replace(tmp, _path(path))
-        except OSError:
-            __import__("logging").getLogger(__name__).warning("Suppressed exception in best-effort runtime operation", exc_info=True)
+    # print-now's claims and every listener's releases rewrite this one file, so the read,
+    # change and write hold the shared state-file lock print-now takes for its claims (#2036).
+    try:
+        with state_file.locked(_path(path)):
+            claims = _read(path)
+            if not claims:
+                return
+            kept = without_claim(claims, filename, printer_id)
+            if kept != claims:
+                state_file.write_atomic(_path(path), kept, indent=None)
+    except OSError:
+        __import__("logging").getLogger(__name__).warning("Suppressed exception in best-effort runtime operation", exc_info=True)
 
 
 # A claimed start that never became a print: print_stats reads standby/error with both heater

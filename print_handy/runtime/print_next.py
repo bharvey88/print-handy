@@ -23,7 +23,7 @@ from typing import Any, Callable, Mapping
 from urllib.error import URLError
 
 from .. import settings
-from . import _config
+from . import _config, state_file
 
 ARCHIVE = _config.archive_dir()
 CLAIMS_DIR = _config.state_dir() / "print-next-claims"
@@ -335,22 +335,22 @@ def record_start_message(filename: str, message_id: str, now: float | None = Non
     the same remote name, and each listener edits its own printer's card.
     """
     now = time.time() if now is None else now
-    old = _read_start_messages()
-    rows = _fresh_start_messages(old, now)
-    named = old.get(START_MESSAGES_BY_PRINTER)
-    named = {pid: kept for pid, by_name in (named.items() if isinstance(named, dict) else ())
-             if isinstance(by_name, dict) and (kept := _fresh_start_messages(by_name, now))}
     row = {"message_id": str(message_id), "ts": now}
     channel_id = str(thread_id or chat_id or "") or None
     if channel_id:
         row["channel_id"] = channel_id
-    (named.setdefault(str(printer_id), {}) if printer_id else rows)[Path(str(filename)).name] = row
-    if named:
-        rows[START_MESSAGES_BY_PRINTER] = named
-    START_MESSAGES.parent.mkdir(parents=True, exist_ok=True)
-    tmp = START_MESSAGES.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows), encoding="utf-8")
-    os.replace(tmp, START_MESSAGES)
+    # Every printer's start card shares this file: the read, merge and write hold the
+    # shared state-file lock so a concurrent start cannot drop another printer's card.
+    with state_file.locked(START_MESSAGES):
+        old = _read_start_messages()
+        rows = _fresh_start_messages(old, now)
+        named = old.get(START_MESSAGES_BY_PRINTER)
+        named = {pid: kept for pid, by_name in (named.items() if isinstance(named, dict) else ())
+                 if isinstance(by_name, dict) and (kept := _fresh_start_messages(by_name, now))}
+        (named.setdefault(str(printer_id), {}) if printer_id else rows)[Path(str(filename)).name] = row
+        if named:
+            rows[START_MESSAGES_BY_PRINTER] = named
+        state_file.write_atomic(START_MESSAGES, rows, indent=None)
 
 
 def _start_message_key(rows: Mapping[str, Any], filename: str) -> str | None:
@@ -375,31 +375,30 @@ def take_start_message_target(filename: str, now: float | None = None,
     """
     from .. import instance
     now = time.time() if now is None else now
-    rows = _read_start_messages()
     pid = printer_id or instance.printer_id()
-    named = rows.get(START_MESSAGES_BY_PRINTER)
-    named = named if isinstance(named, dict) else {}
-    maps = ([named.get(str(pid))] if pid else []) + [rows]
-    if not pid:
-        maps += list(named.values())
-    row = None
-    for found in maps:
-        key = _start_message_key(found, filename) if isinstance(found, dict) else None
-        if key is not None:
-            row = found.pop(key)
-            break
-    if START_MESSAGES_BY_PRINTER in rows:
-        named = {k: v for k, v in named.items() if v}
-        if named:
-            rows[START_MESSAGES_BY_PRINTER] = named
-        else:
-            del rows[START_MESSAGES_BY_PRINTER]
-    ts = _timestamp(row.get("ts") or 0) if isinstance(row, dict) else None
-    if ts is None or not 0 <= now - ts < START_MESSAGE_TTL_S:
-        return None, None
-    tmp = START_MESSAGES.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows), encoding="utf-8")
-    os.replace(tmp, START_MESSAGES)
+    with state_file.locked(START_MESSAGES):  # the same lock record_start_message holds
+        rows = _read_start_messages()
+        named = rows.get(START_MESSAGES_BY_PRINTER)
+        named = named if isinstance(named, dict) else {}
+        maps = ([named.get(str(pid))] if pid else []) + [rows]
+        if not pid:
+            maps += list(named.values())
+        row = None
+        for found in maps:
+            key = _start_message_key(found, filename) if isinstance(found, dict) else None
+            if key is not None:
+                row = found.pop(key)
+                break
+        if START_MESSAGES_BY_PRINTER in rows:
+            named = {k: v for k, v in named.items() if v}
+            if named:
+                rows[START_MESSAGES_BY_PRINTER] = named
+            else:
+                del rows[START_MESSAGES_BY_PRINTER]
+        ts = _timestamp(row.get("ts") or 0) if isinstance(row, dict) else None
+        if ts is None or not 0 <= now - ts < START_MESSAGE_TTL_S:
+            return None, None
+        state_file.write_atomic(START_MESSAGES, rows, indent=None)
     message_id = str(row.get("message_id") or "") or None
     channel_id = str(row.get("channel_id") or "") or None
     return message_id, channel_id

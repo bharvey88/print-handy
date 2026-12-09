@@ -11,6 +11,7 @@ Offline only: Moonraker and chat are fakes; no printer is contacted.
 """
 import asyncio
 import json
+import threading
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -29,8 +30,8 @@ from print_handy.runtime import print_alert_buttons as pab
 from print_handy.runtime import print_next, print_records, start_claims
 from tests.bound_names import patch_bound, setattr_bound
 from tests.test_per_printer_state import moonraker as moonraker, state_root as state_root
-from tests.test_printer_scoping_2036 import (GARAGE, WORKSHOP, _cube_job, as_listener as as_listener,
-                                             fleet as fleet)
+from tests.test_printer_scoping_2036 import (GARAGE, SHARED, WORKSHOP, _cube_job, _held_after_first_read,
+                                             as_listener as as_listener, fleet as fleet)
 
 CHAT = {GARAGE: "111", WORKSHOP: "222"}
 CARD = {GARAGE: "garage-card", WORKSHOP: "workshop-card"}
@@ -165,3 +166,70 @@ def test_old_shape_start_stores_on_disk_are_read_after_a_second_printer_starts_t
     assert print_records.load_context(remote)["slicer_settings"]["local_gcode"] == str(workshop_g.resolve())
     assert mel.announce_warmup_done(remote)
     assert edits == [(CARD[GARAGE], CHAT[GARAGE]), (CARD[WORKSHOP], CHAT[WORKSHOP])]
+
+
+# ---------------------------------------------------------------- concurrent starts
+# Two printers start at the same moment: the garage's read of a shared store is held until
+# the workshop's read runs. Unlocked, both writers merge into the same old copy and the
+# later write drops the other printer's entry; locked, the workshop waits for the garage.
+
+def _race(store, use_store, garage, workshop):
+    """Run garage() in a thread and workshop() here, with the garage's first read of store held."""
+    first_read, second_read = threading.Event(), threading.Event()
+    use_store(_held_after_first_read(store, first_read, second_read))
+    thread = threading.Thread(target=garage)
+    thread.start()
+    assert first_read.wait(5)
+    workshop()
+    thread.join(5)
+    assert not thread.is_alive()
+
+
+def _use_claims(monkeypatch):
+    def use(held):
+        monkeypatch.setattr(launch_print_now, "START_CLAIMS", held)
+        monkeypatch.setattr(start_claims, "START_CLAIMS", held)
+    return use
+
+
+def test_two_printers_claiming_at_once_both_keep_their_claim(stores, as_listener, monkeypatch):
+    _race(stores.claims, _use_claims(monkeypatch),
+          lambda: launch_print_now.claim_start_announcement(SHARED, printer_id=GARAGE),
+          lambda: launch_print_now.claim_start_announcement(SHARED, printer_id=WORKSHOP))
+    for pid in (GARAGE, WORKSHOP):
+        as_listener(pid)
+        assert mel.start_claimed(SHARED), pid
+
+
+def test_a_release_racing_another_printers_claim_keeps_that_claim(stores, as_listener, monkeypatch):
+    launch_print_now.claim_start_announcement(SHARED, printer_id=GARAGE)
+    _race(stores.claims, _use_claims(monkeypatch),
+          lambda: start_claims.release_start_claim(SHARED, printer_id=GARAGE),
+          lambda: launch_print_now.claim_start_announcement(SHARED, printer_id=WORKSHOP))
+    as_listener(GARAGE)
+    assert not mel.start_claimed(SHARED)  # released, and not brought back by a stale copy
+    as_listener(WORKSHOP)
+    assert mel.start_claimed(SHARED)
+
+
+def test_two_printers_recording_start_cards_at_once_both_keep_their_card(stores, monkeypatch):
+    _race(stores.cards, lambda held: monkeypatch.setattr(print_next, "START_MESSAGES", held),
+          lambda: print_next.record_start_message(SHARED, CARD[GARAGE], chat_id=CHAT[GARAGE],
+                                                  printer_id=GARAGE),
+          lambda: print_next.record_start_message(SHARED, CARD[WORKSHOP], chat_id=CHAT[WORKSHOP],
+                                                  printer_id=WORKSHOP))
+    for pid in (GARAGE, WORKSHOP):
+        assert print_next.take_start_message_target(SHARED, printer_id=pid) == (CARD[pid], CHAT[pid]), pid
+
+
+def test_two_printers_recording_start_context_at_once_both_keep_their_context(
+        stores, as_listener, monkeypatch):
+    gcode = {pid: _cube_job(stores.claims.parent, pid)[1] for pid in (GARAGE, WORKSHOP)}
+    remote = jobs_store.remote_name(gcode[GARAGE], gcode_artifact.file_sha256(gcode[GARAGE]), {"title": "Cube"})
+    _race(stores.context, lambda held: setattr_bound(monkeypatch, launch_print_now, "CONTEXT", held),
+          lambda: launch_print_now.record_start(gcode[GARAGE], remote),
+          lambda: launch_print_now.record_start(gcode[WORKSHOP], remote))
+    for pid in (GARAGE, WORKSHOP):
+        as_listener(pid)
+        context = print_records.load_context(remote)
+        assert context["slicer_settings"]["local_gcode"] == str(gcode[pid].resolve()), pid

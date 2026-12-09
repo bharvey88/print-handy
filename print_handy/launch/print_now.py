@@ -689,18 +689,22 @@ def _record_start_with_context(gcode_path, moonraker_name=None, started_at=None,
         ctx['watch_risk'] = why
     ctx["record_path"]=print_records.write_start_record(ctx)
     record_path=ctx["record_path"]
-    try: side=json.loads(CONTEXT.read_text())
-    except (OSError, ValueError): side={}
-    if not isinstance(side.get("jobs"),dict): side={"jobs":{}}
-    jobs=side["jobs"]
     pid=_recorded_printer_id(job)
-    if pid:
-        # Two printers can start one remote name (#2036): a job that names its printer keeps
-        # its context under that printer; the "jobs" map stays for jobs that name none.
-        by_printer=side["printers"]=side["printers"] if isinstance(side.get("printers"),dict) else {}
-        jobs=by_printer[str(pid)]=by_printer[str(pid)] if isinstance(by_printer.get(str(pid)),dict) else {}
-    jobs[key]={**jobs.get(key,{}),**ctx}
-    tmp=CONTEXT.with_suffix(".tmp"); tmp.write_text(json.dumps(side,indent=2)+"\n"); os.replace(tmp,CONTEXT)
+    from ..runtime import state_file
+    # Every printer's start merges into this one file: the read, merge and write hold the
+    # shared state-file lock so a concurrent start cannot drop this entry or another's.
+    with state_file.locked(CONTEXT):
+        try: side=json.loads(CONTEXT.read_text())
+        except (OSError, ValueError): side={}
+        if not isinstance(side.get("jobs"),dict): side={"jobs":{}}
+        jobs=side["jobs"]
+        if pid:
+            # Two printers can start one remote name (#2036): a job that names its printer keeps
+            # its context under that printer; the "jobs" map stays for jobs that name none.
+            by_printer=side["printers"]=side["printers"] if isinstance(side.get("printers"),dict) else {}
+            jobs=by_printer[str(pid)]=by_printer[str(pid)] if isinstance(by_printer.get(str(pid)),dict) else {}
+        jobs[key]={**jobs.get(key,{}),**ctx}
+        state_file.write_atomic(CONTEXT, side)
     print(f"PRINT RECORD: {ctx['record_path']}")
     return record_path
 
@@ -720,7 +724,8 @@ INTAKE_RECEIPTS = Path(os.environ.get("PRINT_HANDY_INTAKE_RECEIPTS", settings.st
 
 
 def _write_claims(claims):
-    tmp = START_CLAIMS.with_suffix(".tmp"); tmp.write_text(json.dumps(claims)); os.replace(tmp, START_CLAIMS)
+    from ..runtime import state_file
+    state_file.write_atomic(START_CLAIMS, claims, indent=None)
 
 
 def _read_claims():
@@ -729,29 +734,43 @@ def _read_claims():
     return claims if isinstance(claims, dict) else {}
 
 
+def _claims_locked():
+    """The shared state-file lock every claim writer holds over its read, change and write.
+
+    Two printers' starts and the listeners' releases all rewrite this one file; without it
+    one writer's stale copy drops another printer's claim (#2036). Readers need no lock:
+    the file is replaced atomically."""
+    from ..runtime import state_file
+    return state_file.locked(START_CLAIMS)
+
+
 def claim_start_announcement(remote, now=None, printer_id=None):
     from ..runtime.start_claims import BY_PRINTER_KEY, claim_entries
     now = time.time() if now is None else now
-    claims, named = {}, {}
-    # A named printer's claim lives under its own id (#2036), so two printers that start
-    # the same remote name each keep theirs; old-shape named claims move there on this write.
-    for owner, key, ts in claim_entries(_read_claims()):
-        if now - ts < START_CLAIM_TTL_S:
-            (named.setdefault(owner, {}) if owner else claims)[key] = ts
-    (named.setdefault(str(printer_id), {}) if printer_id else claims)[remote] = now
-    if named:
-        claims[BY_PRINTER_KEY] = named
-    _write_claims(claims)
+    with _claims_locked():
+        claims, named = {}, {}
+        # A named printer's claim lives under its own id (#2036), so two printers that start
+        # the same remote name each keep theirs; old-shape named claims move there on this write.
+        for owner, key, ts in claim_entries(_read_claims()):
+            if now - ts < START_CLAIM_TTL_S:
+                (named.setdefault(owner, {}) if owner else claims)[key] = ts
+        (named.setdefault(str(printer_id), {}) if printer_id else claims)[remote] = now
+        if named:
+            claims[BY_PRINTER_KEY] = named
+        _write_claims(claims)
 
 
 def release_start_announcement(remote, printer_id=None):
     """Free this start's claim: with a printer_id, that printer's (or an unnamed one), never a sibling's."""
     from ..runtime.start_claims import without_claim
-    claims = _read_claims()
-    kept = without_claim(claims, remote, printer_id, match=lambda name, key: key == name)
-    if kept != claims:
-        try: _write_claims(kept)
-        except OSError: logger.warning("could not persist launch claims", exc_info=True)
+    try:
+        with _claims_locked():
+            claims = _read_claims()
+            kept = without_claim(claims, remote, printer_id, match=lambda name, key: key == name)
+            if kept != claims:
+                _write_claims(kept)
+    except OSError:
+        logger.warning("could not persist launch claims", exc_info=True)
 
 
 def _release_claim(lease, remote):
