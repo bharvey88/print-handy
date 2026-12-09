@@ -4203,12 +4203,23 @@ class Listener:
         """
         # Only this printer's claims (#2036): read on this idle printer, every sibling's
         # start looked abandoned a minute after its card posted.
-        claims = claimed_start_filenames()
+        # A claim with no recorded printer is the default printer's: an idle sibling
+        # must not abandon it (#2082, #2083).
+        scope = _claim_scope()
+        default_id = settings.default_printer_id()
+
+        def owned_claims():
+            if scope is None or scope == default_id:
+                return claimed_start_filenames()
+            return start_claims.claimed_start_filenames(
+                path=START_CLAIMS, ttl_s=START_CLAIM_TTL_S, printer_id=scope, include_unnamed=False)
+
+        claims = owned_claims()
 
         def owns_claim(filename):
             # Re-read after each printer query: the claim may have been released or
             # re-claimed by another printer while this listener awaited status (#2083).
-            return filename in claimed_start_filenames()
+            return filename in owned_claims()
 
         self.abandoned_watch.retain(claims)
         for filename in claims:

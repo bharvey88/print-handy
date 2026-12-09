@@ -134,13 +134,17 @@ def start_claimed(filename, now=None, *, path=None, ttl_s=None, printer_id=None)
     return start_claim_time(filename, now, path=path, ttl_s=ttl_s, printer_id=printer_id) is not None
 
 
-def claimed_start_filenames(now=None, *, path=None, ttl_s=None, printer_id=None):
+def claimed_start_filenames(now=None, *, path=None, ttl_s=None, printer_id=None,
+                            include_unnamed=True):
     """The unexpired claimed start files, as print-now recorded them (the uploaded names).
 
-    With a printer_id, only that printer's and the unnamed ones (#2036)."""
+    With a printer_id, only that printer's and the unnamed ones (#2036); without
+    include_unnamed, only that printer's own (an unnamed claim is the default
+    printer's, #2083)."""
     now = time.time() if now is None else now
-    return list(dict.fromkeys(key for _owner, key, ts in claim_entries(_read(path), printer_id)
-                              if 0 <= now - ts < _ttl(ttl_s)))
+    return list(dict.fromkeys(key for owner, key, ts in claim_entries(_read(path), printer_id)
+                              if 0 <= now - ts < _ttl(ttl_s)
+                              and (include_unnamed or owner is not None)))
 
 
 def claim_printer(filename, *, path=None):
