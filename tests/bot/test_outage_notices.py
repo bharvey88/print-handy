@@ -311,7 +311,7 @@ def test_a_restarting_listener_posts_the_degraded_notice_once(cfg, tmp_path, mon
         run(core.check_listener_outages())
     degraded = [c for _chat, c in core.adapter.calls if "Degraded alert" in c]
     assert len(degraded) == 1, degraded
-    assert "on Remote-Holder plate 1." in degraded[0]
+    assert "on Remote-Holder · Plate 1." in degraded[0]
     assert "3mf_print/" not in degraded[0] and ".gcode" not in degraded[0]
 
 

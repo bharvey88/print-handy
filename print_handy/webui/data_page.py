@@ -388,8 +388,10 @@ def recent(payload):
         why = ""
         if row.get("outcome") == "failed" and row.get("stop_reason"):
             why = f'<span class="m">Why: {_esc(print_stats.failure_cause(row["stop_reason"])[0])}</span>'
+        # The readable name shows; the printed file's own name stays on hover (#2039).
+        file_name = f' title="{_esc(row["file"])}"' if row.get("file") else ""
         items.append(
-            f'<li><span class="t">{_esc(row.get("title") or "Untitled print")}</span>'
+            f'<li><span class="t"{file_name}>{_esc(row.get("title") or "Untitled print")}</span>'
             f'<span class="badge {tone}">{_esc(label)}</span>'
             f'<span class="m basis-full">{_esc(" · ".join(b for b in meta if b))}</span>'
             f"{why}</li>")

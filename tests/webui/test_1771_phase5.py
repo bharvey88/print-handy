@@ -211,7 +211,7 @@ def test_printer_card_hides_the_id_and_shows_a_snapshot_job():
         [{"id": "workshop-ad5x", "name": "Workshop", "model": "flashforge.ad5x"}],
         form_token="t",
         live_by_id={"workshop-ad5x": {"state": "idle", "filename": "benchy.gcode"}})
-    assert "Last job: benchy.gcode" in idle_file
+    assert '<p class="muted" title="benchy.gcode">Last job: benchy</p>' in idle_file
     assert "Current job:" not in idle_file
 
 

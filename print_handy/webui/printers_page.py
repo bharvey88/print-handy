@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from .. import printers
 from ..bot.guided import _bambu_env_name, _prusa_env_name
+from ..core import print_name
 from . import shell
 from .pages import CSRF_FIELD
 
@@ -196,10 +197,15 @@ def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_T
             filename = live.get("filename") or ""
             last_job = live.get("last_job") or ""
             active = state in ("printing", "paused", "error")
+            # The readable name shows; the printer's own file name stays on hover (#2039).
+            job = print_name.resolve(None, filename) if filename else None
+            on_hover = f' title="{esc(job.original)}"' if job else ""
             if filename and active:
-                status_line += f'<p class="muted">Current job: {esc(filename)}</p>'
-            elif last_job or (filename and not active):
-                status_line += f'<p class="muted">Last job: {esc(last_job or filename)}</p>'
+                status_line += f'<p class="muted"{on_hover}>Current job: {esc(job.label)}</p>'
+            elif last_job:
+                status_line += f'<p class="muted">Last job: {esc(last_job)}</p>'
+            elif filename:
+                status_line += f'<p class="muted"{on_hover}>Last job: {esc(job.label)}</p>'
             elif state == "unavailable" and live.get("detail"):
                 status_line += f'<p class="muted">{esc(live["detail"])}</p>'
         settings_col = (
