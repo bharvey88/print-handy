@@ -152,6 +152,7 @@ def _main():
     outcome=rl.add_mutually_exclusive_group()
     outcome.add_argument("--started",action="store_true",help="the operator saw that start reach the printer")
     outcome.add_argument("--not-started",action="store_true",help="the operator saw that the printer never started it")
+    rl.add_argument("--printer",default=None,help="roster id of the printer, or of a removed printer whose lease is still held (default: the default printer)")
     rt=sub.add_parser("routine-receipt",help="immediate typical-duration receipt for a calibration routine (no printer contact)"); rt.add_argument("routine",choices=sorted(ROUTINE_TYPICAL_MIN))
     sub.add_parser("routine-status",help="read-only accepted/running/completed phase from Klipper idle_timeout")
     for x in (f,s):
@@ -276,11 +277,13 @@ def _main():
         print(json.dumps(read_filament_telemetry(st), indent=2))
         return
     if a.cmd=="reconcile-launch":
-        key=_job_printer_id(None)
+        key=launch_state.lease_printer(a.printer) if a.printer else _job_printer_id(None)
         if a.started or a.not_started:
             launch_state.resolve(key, "started" if a.started else "not_started")
         else:
-            print(json.dumps(launch_state.pending(key), indent=2))
+            # Without --printer, also show leases a removed printer left behind: nothing else lists them.
+            rows=launch_state.pending(key)+([] if a.printer else launch_state.pending_removed())
+            print(json.dumps(rows, indent=2))
         return
     if a.cmd=="routine-receipt":
         print(routine_receipt(a.routine)); return

@@ -1237,7 +1237,9 @@ class BotCore(_RoutedAdapter):
             return
         # Only a start that may have been sent: a `leased` row never reached the printer and the
         # next acquire() releases it by itself, so it is no reason to send the operator to a shell.
-        rows = [r for r in rows or () if r.get("phase") in ("submitting", "uncertain")]
+        # A removed printer's lease blocks no roster printer, so "new prints wait" would be untrue.
+        rows = [r for r in rows or () if r.get("phase") in ("submitting", "uncertain")
+                and not r.get("removed_from_roster")]
         if not rows or not self.chat_id:
             return
         row = rows[0]
