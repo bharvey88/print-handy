@@ -44,19 +44,42 @@ from check_contribution import (  # noqa: E402  (same claim and evidence rules a
 # parametrize id in brackets, which pytest accepts and the lookup ignores.
 CITATION = re.compile(r"(?<![\w/.-])(tests/[\w./-]+?\.py)\b(?:::(\w+(?:::\w+)*))?")
 _HEADING = re.compile(r"^#{1,6} +(.+?)\s*$")
+# A code fence line (CommonMark): up to three spaces, then three or more backticks or tildes.
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _blank(match):
-    """Replace a comment or code fence with its newlines, so line numbers still match the body."""
+    """Replace a comment with its newlines, so line numbers still match the body."""
     return "\n" * match.group(0).count("\n")
+
+
+def _blank_fences(lines):
+    """Blank every line of each fenced code block, so line numbers still match the body.
+
+    A fence closes only on a line of its own character at least as long as the
+    opener, and one left open runs to the end of the body, as GitHub renders it.
+    """
+    opener = None
+    for number, line in enumerate(lines):
+        found = _FENCE.match(line)
+        if opener is None:
+            # A backtick fence's info string cannot hold a backtick; that is inline code.
+            if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
+                opener = found.group(1)
+                lines[number] = ""
+            continue
+        if found and found.group(1)[0] == opener[0] and len(found.group(1)) >= len(opener) \
+                and not found.group(2).strip():
+            opener = None
+        lines[number] = ""
+    return lines
 
 
 def ticked_items(body):
     """(line number, section heading, item text) for each ticked box outside the form answer fields."""
     text = re.sub(r"<!--.*?-->", _blank, body or "", flags=re.S)
-    text = re.sub(r"```.*?```", _blank, text, flags=re.S)
     items, unticked, heading = [], 0, ""
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(_blank_fences(text.splitlines()), start=1):
         found = _HEADING.match(line)
         if found:
             heading = found.group(1)

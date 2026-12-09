@@ -119,6 +119,27 @@ class TrackerEvidenceTests(unittest.TestCase):
         self.assertEqual(1, counts["ticked"])
         self.assertTrue(lines[0].startswith("line 7: no citation"), lines)
 
+    def test_tilde_fences_are_skipped_and_line_numbers_kept(self):
+        lines, counts = self.check("~~~\n- [x] example\n~~~\n- [x] Visible.\n")
+        self.assertEqual(1, counts["ticked"])
+        self.assertTrue(lines[0].startswith("line 4: no citation"), lines)
+
+    def test_a_fence_closes_only_with_its_own_character_at_its_length_or_longer(self):
+        # The one real item in each body is "Visible."; every other box is inside a fence.
+        bodies = (
+            ("a longer fence holds a shorter one",
+             "````md\n```\n- [x] inner\n```\n- [x] still inside\n````\n- [x] Visible.\n", 7),
+            ("a shorter close does not end it", "~~~~\n~~~\n- [x] inside\n~~~~~\n- [x] Visible.\n", 5),
+            ("the other character does not end it", "```\n~~~\n- [x] inside\n```\n- [x] Visible.\n", 5),
+            ("indented up to three spaces, closed with trailing spaces",
+             "   ~~~ text\r\n- [x] inside\r\n  ~~~  \r\n- [x] Visible.\r\n", 4),
+            ("an unclosed fence runs to the end", "- [x] Visible.\n```\n- [x] example\n", 1),
+        )
+        for name, body, line in bodies:
+            with self.subTest(name):
+                items, _ = tracker.ticked_items(body)
+                self.assertEqual([(line, "", "Visible.")], items)
+
     def run_main(self, argv, stdin=""):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
