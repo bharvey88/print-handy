@@ -40,8 +40,10 @@ missing table entry, counts as "not proved" and the plate is not sent
 there.
 
 Rules the planner keeps: a one-plate project is never distributed; an
-unavailable printer never receives a plate; a plate keeps its exact part
-keys, in order, and its scale (nothing is cut, rescaled or regrouped);
+in-scope project is refused only when no complete assignment puts its
+plates on at least two compatible printers; an unavailable printer never
+receives a plate; a plate keeps its exact part keys, in order, and its
+scale (nothing is cut, rescaled or regrouped);
 every assignment names the printer, model, profile, material, color and
 tool it was matched on; a plate that no available printer can take is
 reported with a reason per printer; the result does not depend on the
@@ -58,7 +60,9 @@ can follow it to the new printer.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
+import math
 import re
 from collections.abc import Callable, Mapping
 
@@ -100,12 +104,19 @@ def plate_forming_bed(printers: list[Mapping]) -> list[float] | None:
 
 
 def _usable_bed(bed) -> bool:
-    if not (isinstance(bed, (list, tuple)) and len(bed) >= 2):
+    """A width and depth that are both finite numbers above zero; NaN and infinity prove nothing."""
+    return (isinstance(bed, (list, tuple)) and len(bed) >= 2
+            and _positive_size(bed[0]) and _positive_size(bed[1]))
+
+
+def _positive_size(value) -> bool:
+    if isinstance(value, bool):
         return False
     try:
-        return float(bed[0]) > 0 and float(bed[1]) > 0
+        number = float(value)
     except (TypeError, ValueError):
         return False
+    return math.isfinite(number) and number > 0
 
 
 def footprint_fit(plate: Mapping, printer: Mapping) -> bool | str:
@@ -115,7 +126,7 @@ def footprint_fit(plate: Mapping, printer: Mapping) -> bool | str:
     plate that fits only when turned needs a fresh geometry proof instead.
     """
     need, bed = plate.get("required_bed_mm"), printer.get("bed_mm")
-    if not (isinstance(need, (list, tuple)) and len(need) >= 2):
+    if not _usable_bed(need):
         return f"{plate.get('id')} has no recorded footprint, so its fit cannot be checked"
     if not _usable_bed(bed):
         return f"{_label(printer)} reports no bed size"
@@ -146,11 +157,13 @@ def plan_distribution(plates: list[Mapping], printers: list[Mapping], *, fit: Fi
                       source_kind: str) -> dict:
     """A distribution proposal for already formed plates over printer snapshots.
 
-    ``offered`` is True only when every plate has an available printer and the
-    plates land on at least two printers; otherwise ``assignments`` is empty and
-    ``reason`` says why. ``compatibility`` holds the verdict for every plate on
-    every printer, and ``sequential`` says whether one printer could take every
-    plate in turn.
+    ``offered`` is True when every plate can go to a compatible available
+    printer with at least two printers used; otherwise ``assignments`` is empty
+    and ``reason`` says why. The greedy pass of :func:`_assign` is tried first;
+    when it puts every plate on one printer, :func:`_spread` looks for a plan
+    that uses two, so a split is refused only when none exists.
+    ``compatibility`` holds the verdict for every plate on every printer, and
+    ``sequential`` says whether one printer could take every plate in turn.
     """
     _check_inputs(plates, printers)
     table = _compatibility(plates, printers, fit)
@@ -158,6 +171,8 @@ def plan_distribution(plates: list[Mapping], printers: list[Mapping], *, fit: Fi
     reason = _refusal(plates, printers, source_kind)
     if not reason:
         assignments, unassigned = _assign(plates, printers, table, {})
+        if not unassigned and len({a["printer_id"] for a in assignments}) < 2:
+            assignments = _spread(plates, printers, table, assignments) or assignments
         plan["unassigned"] = unassigned
         used = {a["printer_id"] for a in assignments}
         if unassigned:
@@ -339,6 +354,8 @@ def _refusal(plates, printers, source_kind):
     if scope:
         return scope
     scales = {p.get("scale") for p in plates}
+    if any(isinstance(s, float) and not math.isfinite(s) for s in scales):
+        return "The plates do not record a usable scale, so they are not one full-size split."
     if len(scales) != 1:
         return "The plates are at different scales, so they are not one full-size split."
     available = [p for p in printers if not availability_reasons(p)]
@@ -409,15 +426,63 @@ def _assign(plates, printers, table, loads, avoid=None):
             unassigned.append({"plate_id": plate["id"], "reasons": reasons})
             continue
         target = min(options, key=lambda pid: _load_key(pid, loads.get(pid, ())))
-        printer = by_id[target]
-        row = {"plate_id": plate["id"], "part_keys": list(plate["part_keys"]), "scale": plate.get("scale"),
-               "printer_id": target, "printer_model": printer.get("model"), "profile": printer.get("profile"),
-               "material": plate.get("material"), "color": plate.get("color"),
-               "tool": table[plate["id"], target][0], "estimated_seconds": plate.get("estimated_seconds"),
-               "approval": "pending"}
+        row = _row(plate, by_id[target], table)
         assignments.append(row)
         loads.setdefault(target, []).append(row)
     return _sorted_by_plate(assignments), sorted(unassigned, key=lambda u: _natural_key(u["plate_id"]))
+
+
+# Upper bound on the complete assignments _spread compares one by one. A
+# full-size split has a handful of plates and printers (six plates that each
+# fit five printers is 15,625), so real projects get the exact search. Past
+# the bound it compares only the plans that move one plate off the printer
+# the greedy pass used. That still finds a two-printer plan whenever one
+# exists: that printer takes every plate, so a plan exists exactly when some
+# plate can also go elsewhere. Only the balance may be worse.
+SPREAD_SEARCH_LIMIT = 50_000
+
+
+def _spread(plates, printers, table, greedy):
+    """The most balanced complete plan on two or more printers, or [] when none exists.
+
+    Called when the greedy pass put every plate on one printer, which can
+    happen when the longest plate is placed first on a printer that a later
+    plate alone can use. Balance is compared like the greedy pass: the
+    busiest printer's estimated time first, then plate counts, then printer
+    ids in plate order, so the answer does not depend on input order.
+    """
+    order = sorted(plates, key=lambda p: _natural_key(p["id"]))
+    by_id = _by_id(printers)
+    options = [[pid for pid in sorted(by_id) if table[p["id"], pid][0] is not None] for p in order]
+    if math.prod(len(o) for o in options) <= SPREAD_SEARCH_LIMIT:
+        candidates = itertools.product(*options)
+    else:
+        placed = {a["plate_id"]: a["printer_id"] for a in greedy}
+        base = tuple(placed[p["id"]] for p in order)
+        candidates = (base[:i] + (pid,) + base[i + 1:]
+                      for i, row in enumerate(options) for pid in row if pid != base[i])
+    best = min((c for c in candidates if len(set(c)) >= 2),
+               key=lambda choice: _balance_key(order, choice, by_id), default=None)
+    if best is None:
+        return []
+    return _sorted_by_plate([_row(p, by_id[pid], table) for p, pid in zip(order, best, strict=True)])
+
+
+def _balance_key(order, choice, printer_ids):
+    seconds = dict.fromkeys(printer_ids, 0.0)
+    counts = dict.fromkeys(printer_ids, 0)
+    for plate, pid in zip(order, choice, strict=True):
+        seconds[pid] += _seconds(plate)
+        counts[pid] += 1
+    return (sorted(seconds.values(), reverse=True), sorted(counts.values(), reverse=True), choice)
+
+
+def _row(plate, printer, table):
+    return {"plate_id": plate["id"], "part_keys": list(plate["part_keys"]), "scale": plate.get("scale"),
+            "printer_id": printer["id"], "printer_model": printer.get("model"), "profile": printer.get("profile"),
+            "material": plate.get("material"), "color": plate.get("color"),
+            "tool": table[plate["id"], printer["id"]][0], "estimated_seconds": plate.get("estimated_seconds"),
+            "approval": "pending"}
 
 
 def _load_key(printer_id, rows):
@@ -496,8 +561,11 @@ def _tool_key(tool):
 
 
 def _seconds(row):
+    # NaN or infinity would make every load comparison meaningless, so it counts as no estimate.
     value = row.get("estimated_seconds")
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return 0.0
 
 
 def _norm(text):
