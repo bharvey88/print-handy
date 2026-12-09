@@ -42,8 +42,11 @@ def reload_poll_script(seq, state_path, event_seq=None):
 # Fetch the page as a reload would and swap only the listed regions, so
 # anything outside them (a message box, its focus, the scroll position)
 # stays put. A listed input keeps its value and takes only the new
-# placeholder. The page is rendered while a turn is pending, so the
-# poll stops once a state reports it finished.
+# placeholder. The page is rendered while a turn is pending. The poll
+# keeps the state whose page it last applied: a page fetch that fails or
+# is not OK changes nothing and is tried again on the next tick, and the
+# poll stops only once the finished state's page is in. A stream event
+# fetches the page straight away, as it reloads a reload page.
 SWAP_SCRIPT = (
     "<script>(function(){var seq=__SEQ__,pending=true,wait=" + str(POLL_FAST_MS) + ","
     "ids=__IDS__;"
@@ -52,19 +55,19 @@ SWAP_SCRIPT = (
     "if(!next||!cur){return;}"
     "if(cur.tagName==='INPUT'){cur.placeholder=next.placeholder;return;}"
     "cur.replaceWith(document.importNode(next,true));});}"
-    "function pull(){fetch('__PAGE__',{credentials:'same-origin',cache:'no-store'})"
-    ".then(function(r){return r.ok?r.text():'';}).then(apply).catch(function(){});}"
+    "function pull(){return fetch('__PAGE__',{credentials:'same-origin',cache:'no-store'})"
+    ".then(function(r){if(!r.ok){throw r.status;}return r.text();})"
+    ".then(function(html){apply(html);return true;}).catch(function(){return false;});}"
     "function tick(){fetch('__STATE__',{credentials:'same-origin',cache:'no-store'})"
     ".then(function(r){return r.ok?r.json():null;}).then(function(s){"
     "if(!s){setTimeout(tick," + str(POLL_SLOW_MS) + ");return;}"
-    "if(s.seq!==seq||s.pending!==pending){seq=s.seq;pending=s.pending;pull();}"
-    "if(!s.pending){return;}"
-    "wait=Math.min(wait*1.5," + str(POLL_SLOW_MS) + ");setTimeout(tick,wait);})"
+    "var same=s.seq===seq&&s.pending===pending;"
+    "return (same?Promise.resolve(true):pull()).then(function(ok){"
+    "if(ok){seq=s.seq;pending=s.pending;if(!s.pending){return;}}"
+    "wait=Math.min(wait*1.5," + str(POLL_SLOW_MS) + ");setTimeout(tick,wait);});})"
     ".catch(function(){setTimeout(tick," + str(POLL_SLOW_MS) + ");});}"
     "try{var es=new EventSource('/api/v1/events?since=__EVSEQ__');"
-    "es.addEventListener('chat',function(){tick();});"
-    "es.addEventListener('update',function(){tick();});"
-    "es.addEventListener('resync',function(){pull();});}catch(e){}"
+    "['chat','update','resync'].forEach(function(t){es.addEventListener(t,pull);});}catch(e){}"
     "setTimeout(tick,wait);})();</script>")
 
 

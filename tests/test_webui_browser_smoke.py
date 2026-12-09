@@ -635,10 +635,9 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertIn("Design turn 2", self.page.locator("ol.chat-log").inner_text())
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
 
-    def test_design_view_updates_in_place_while_a_turn_runs(self):
-        """#1771: a reply landing in the design view swaps the thread in place.
-        The same document stays, so typed text and focus in the message box
-        survive; a full reload used to wipe them."""
+    def _held_design_turn(self):
+        """Double the design pipeline (one good turn, then its question) and
+        hold the turn until the returned event is set."""
         from unittest import mock
 
         from print_handy.bot.handlers import design as design_handler
@@ -668,12 +667,54 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.addCleanup(lambda: getattr(self.httpd, "chat_service", None)
                         and self.httpd.chat_service.close())
+        return gate
 
+    def _start_design_turn(self, text):
         self.login()
         self.page.goto(self.base + "/chat?view=design")
-        self.page.fill("#d-text", "a 40x20 plate with two holes")
+        self.page.fill("#d-text", text)
         self.page.locator("form.design-composer button[type=submit]").click()
-        self.page.locator(".chat-working").wait_for(timeout=30000)
+        self.page.locator("#design-live .chat-working").wait_for(timeout=30000)
+
+    def _fail_one_design_fetch(self, failure, after):
+        """Fail the design view's first in-place page fetch made once
+        ``after()`` is true: ``"500"`` answers it with an error status,
+        ``"abort"`` drops it. Later fetches pass. The event stream is closed
+        (a 204 ends it without a reconnect) so only the page's poll follows
+        the turn. Returns the failures made."""
+        failed = []
+
+        def page_fetch(route):
+            if route.request.resource_type == "fetch" and not failed and after():
+                failed.append(failure)
+                if failure == "abort":
+                    route.abort()
+                else:
+                    route.fulfill(status=500, body="")
+            else:
+                route.continue_()
+
+        self.page.route(lambda url: "/api/v1/events" in url,
+                        lambda route: route.fulfill(status=204))
+        self.page.route(lambda url: url.endswith("/chat?view=design"), page_fetch)
+        return failed
+
+    def _take_injected_errors(self, failure):
+        """The failed fetch is logged like any other; take exactly its lines
+        out of the console errors the teardown checks."""
+        expected = (["Failed to load resource: net::ERR_FAILED"] if failure == "abort" else
+                    [f"HTTP 500: {self.base}/chat?view=design",
+                     "Failed to load resource: the server responded with a status of 500 "
+                     "(Internal Server Error)"])
+        self.assertEqual(sorted(self.console_errors), sorted(expected))
+        self.console_errors.clear()
+
+    def test_design_view_updates_in_place_while_a_turn_runs(self):
+        """#1771: a reply landing in the design view swaps the thread in place.
+        The same document stays, so typed text and focus in the message box
+        survive; a full reload used to wipe them."""
+        gate = self._held_design_turn()
+        self._start_design_turn("a 40x20 plate with two holes")
         self.page.evaluate("() => { window.keptDocument = true; }")
         self.page.fill("#d-text", "half typed")
         self.page.focus("#d-text")
@@ -685,6 +726,45 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertEqual(self.page.input_value("#d-text"), "half typed")
         self.assertEqual(self.page.evaluate("() => document.activeElement.id"), "d-text")
         self.assertEqual(self.page.locator("#d-text-label").inner_text(), "Message")
+
+    def test_design_view_retries_a_failed_page_fetch_while_the_turn_runs(self):
+        """A page fetch that fails after the state changed is tried again on
+        a later poll, so a reply landing mid-turn still shows."""
+        self.settings_data["llm"] = {"chat_url": "http://design.test/v1", "model": "fake",
+                                     "api_key_env": "LLM_API_KEY", "timeout_s": 20}
+        self.settings_data["design"] = {"enabled": True, "model": "fake", "timeout_s": 30}
+        reply = self._held_turns()
+        replied = []
+        failed = self._fail_one_design_fetch("500", after=lambda: bool(replied))
+        self._start_design_turn("a bracket for a shelf")
+        replied.append(True)
+        reply("Still working on the bracket.", "a bracket for a shelf")
+        self.page.locator("#design-live", has_text="Still working on the bracket.").wait_for(
+            timeout=15000)
+        self.assertEqual(failed, ["500"])
+        self.assertEqual(self.page.locator("#design-live .chat-working").count(), 1)
+        self._take_injected_errors("500")
+
+    def test_design_view_shows_the_finished_turn_after_its_page_fetch_failed(self):
+        """The poll does not stop on the state that finishes the turn until
+        that state's page is in, so a failed fetch there is tried again."""
+        gate = self._held_design_turn()
+        finished = []
+
+        def state(route):
+            response = route.fetch()
+            if not response.json().get("pending"):
+                finished.append(True)
+            route.fulfill(response=response)
+
+        self.page.route(lambda url: url.endswith("/chat/state?view=design"), state)
+        failed = self._fail_one_design_fetch("abort", after=lambda: bool(finished))
+        self._start_design_turn("a 40x20 plate with two holes")
+        gate.set()
+        self.page.locator(".chat-prompt button", has_text="Change it").wait_for(timeout=15000)
+        self.assertEqual(failed, ["abort"])
+        self.assertIn("Design turn 1", self.page.locator("ol.chat-log").inner_text())
+        self._take_injected_errors("abort")
 
     def _held_turns(self):
         """Double BotCore.process: a turn asks one question when its text ends
