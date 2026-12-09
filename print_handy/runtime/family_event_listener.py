@@ -116,12 +116,14 @@ class FamilyListener:
         self._start_poster = start_poster or family_control.post_family_event
         self._default_pause_poster = pause_poster is None
         self._pause_poster = pause_poster or family_control.post_pause_alert
+        self._default_terminal_poster = terminal_poster is None
         if terminal_poster is None:
             # The default terminal poster carries this listener's own
-            # printer_id down to the roast helper (#1672); an injected
-            # poster keeps the two-argument (kind, filename) contract.
-            terminal_poster = lambda kind, fn: family_control.post_family_event(
-                kind, fn, printer_id=printer_id)
+            # printer_id down to the roast helper (#1672) and the print's
+            # identity for its roast key (#2038); an injected poster keeps
+            # the two-argument (kind, filename) contract.
+            terminal_poster = lambda kind, fn, identity=None: family_control.post_family_event(
+                kind, fn, printer_id=printer_id, identity=identity)
         self._terminal_poster = terminal_poster
         if retirer is None:
             # The default retirer is scoped to this listener's printer
@@ -226,7 +228,10 @@ class FamilyListener:
         kind = "cancelled" if state == "standby" else state
         if current["external"] and not current["baselined"] and name:
             try:
-                self._terminal_poster(kind, name)
+                if self._default_terminal_poster:
+                    self._terminal_poster(kind, name, identity=current.get("identity") or None)
+                else:
+                    self._terminal_poster(kind, name)
             except Exception as exc:
                 warn(f"family terminal post failed file={name!r}: {exc!r}")
         try:

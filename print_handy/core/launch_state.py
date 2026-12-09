@@ -345,9 +345,15 @@ def acquire(printer, *, job_json=None, gcode_sha256=None, remote=None, observed_
                 raise SystemExit(f"REFUSED: another launch on this printer is in progress ({_describe(row)}). "
                                  "Nothing uploaded or started.")
             else:
+                # A non-default printer's lease is only reachable with --printer, so both commands name it.
+                command = "python3 -m print_handy.core.model_job reconcile-launch"
+                if printer in (None, settings.default_printer_id()):
+                    commands = f"`{command} --started` or `--not-started`"
+                else:
+                    commands = (f"`{command} --printer {printer} --started` or "
+                                f"`{command} --printer {printer} --not-started`")
                 raise SystemExit(f"REFUSED: an earlier start on this printer is uncertain ({_describe(row)}). "
-                                 "Check the printer, then run `python3 -m print_handy.core.model_job reconcile-launch "
-                                 "--started` or `--not-started`. It is never resubmitted automatically. "
+                                 f"Check the printer, then run {commands}. It is never resubmitted automatically. "
                                  "Nothing uploaded or started.")
             con.execute("DELETE FROM leases WHERE printer=?", (printer,))
         token = uuid.uuid4().hex
@@ -427,13 +433,46 @@ def in_flight(printer, now=None):
         return None
     return dict(row) if (time.time() if now is None else now) - updated <= IN_FLIGHT_UNCERTAIN_S else None
 
+def removed_printers():
+    """Ids no longer on the roster whose launch database is still in the state folder.
+
+    Removing a printer from the config leaves its folder behind, and a lease held there
+    blocks no roster printer but stays reconcilable by id (reconcile-launch --printer).
+    """
+    if os.environ.get("PRINT_HANDY_LAUNCH_DB"):
+        return []
+    roster = {entry["id"] for entry in settings.printers()}
+    return [path.parent.name for path in sorted((settings.state_dir() / "printers").glob("*/jobs.db"))
+            if path.parent.name not in roster and settings.PRINTER_ID.fullmatch(path.parent.name)]
+
+
+def lease_printer(printer_id):
+    """The id an operator named for a lease, when it is on the roster or a removed printer's
+    database is still held. Anything else is refused by name, before a database is created."""
+    if printer_id in {entry["id"] for entry in settings.printers()} or printer_id in removed_printers():
+        return printer_id
+    raise SystemExit(f"REFUSED: no printer with id {printer_id!r} is configured, and no removed printer "
+                     "with that id left a launch database. Nothing changed.")
+
+
+def pending_removed():
+    """Held leases of printers removed from the roster, each marked removed_from_roster."""
+    found = []
+    for printer in removed_printers():
+        with transaction(printer) as con:
+            found += [dict(r, removed_from_roster=True) for r in con.execute("SELECT * FROM leases").fetchall()]
+    return found
+
+
 def pending(printer=None):
-    """Held leases: one printer's, or every roster printer's when none is named."""
+    """Held leases: one printer's, or every roster printer's and then every removed printer's
+    (pending_removed) when none is named."""
     if printer is not None or os.environ.get("PRINT_HANDY_LAUNCH_DB"):
+        removed = printer is not None and printer in removed_printers()
         with transaction(printer) as con:
             rows = con.execute("SELECT * FROM leases" + (" WHERE printer=?" if printer else ""),
                                (printer,) if printer else ()).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(r, removed_from_roster=True) if removed else dict(r) for r in rows]
     found = []
     for entry in settings.printers():
         path = settings.printer_state_dir(entry["id"]) / "jobs.db"
@@ -441,7 +480,7 @@ def pending(printer=None):
             continue  # a printer that never launched has no database yet; reading must not create one
         with transaction(entry["id"]) as con:
             found += [dict(r) for r in con.execute("SELECT * FROM leases").fetchall()]
-    return found
+    return found + pending_removed()
 
 
 def resolve(printer, outcome):

@@ -97,7 +97,7 @@ def test_print_number_forms_all_offer_the_same_print(cfg, archive, text):
                             "Estimated print time ~1m, ~6m total including warmup.",
                             # The handler posts the start announcement itself:
                             # the start claim suppresses the listener's (P2-56).
-                            "Print started: Print\nPrint #2\nEstimated total: unknown"]
+                            "Print started: Untitled print\nPrint #2\nEstimated total: unknown"]
     assert core.help not in discord.sent
 
 
@@ -153,4 +153,4 @@ def test_print_again_x3_question_and_start_post_quote_all_copies(cfg, archive):
     assert discord.sent == ["Preparing to start Newer Widget. A reprint of print #2; it gets its own new print number when it starts. "
                             "Estimated print time ~1m, ~6m total including warmup for this copy; "
                             "all 3 copies: ~3m printing (plus ~5m warmup per copy), ~3 g filament.",
-                            "Print started: Print\nPrint #2\nEstimated total: unknown"]
+                            "Print started: Untitled print\nPrint #2\nEstimated total: unknown"]

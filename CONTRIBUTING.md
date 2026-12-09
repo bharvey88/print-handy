@@ -144,6 +144,8 @@ Where no automated test can prove a criterion (a live printer check, a docs-only
 
 What contribution-policy checks: in the PR's `Scope and acceptance criteria` section, every ticked box and every table row with a cell that reads `Met` must name a `tests/...py` file that exists in the PR head, or carry `evidence:`. The same holds for `Met` rows in every changed Markdown file. What it cannot check is whether the cited test reaches the production entry point; that is part of review.
 
+Nothing runs on tracker issues automatically. Before ticking or closing one, run `gh issue view <number> --json body > issue.json` and `python3 scripts/check_tracker_evidence.py --metadata issue.json`: it lists every ticked box with no `tests/...py::name` citation and no `evidence:`, every cited test file not in the tree, and every cited test name the file does not define, then the ticked, cited, problem and unticked counts. Like contribution-policy, it cannot tell whether a cited test reaches the production entry point.
+
 ## Documentation and release notes
 
 Use [the documentation home](docs/README.md) for user guidance. Keep the root README focused on purpose, compatibility and the first setup step; put detailed reference material in `docs/`. Check relative links from the file that contains them. Follow [the release-note guide](docs/RELEASE-NOTES-GUIDE.md): user capabilities first, fixes next, implementation details and PR references last. Keep pending changes separate from shipped releases, and preserve the detailed internal history.

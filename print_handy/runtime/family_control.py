@@ -437,7 +437,8 @@ FAMILY_EVENT_VOICE = {"complete": "print_complete", "error": "print_failure"}
 FAMILY_EVENT_ROAST = {"complete": "completed", "error": "failed", "cancelled": "cancelled"}
 
 
-def post_family_event(kind: str, filename: str, printer_id: str | None = None) -> bool:
+def post_family_event(kind: str, filename: str, printer_id: str | None = None,
+                      identity: str | None = None) -> bool:
     """A plain lifecycle post (start / terminal) in the shared format_event shape.
 
     The send path carries the kind and the print, so the starter pings
@@ -452,6 +453,11 @@ def post_family_event(kind: str, filename: str, printer_id: str | None = None) -
     roasts off is an exact no-op. ``printer_id`` None is the default
     printer's own listener context (the Web UI event path); the family
     listener and the Bambu sink pass their printer's id down.
+
+    ``identity`` is the print's own identity when the caller tracks one
+    (#2038): the roast and quip keys repeat a line for the same key, so a
+    key of the file name alone gave a reprint of that file, or another
+    printer's print of it, the earlier print's line again.
     """
     text = print_summary.format_event(kind, filename)
     roast_status = FAMILY_EVENT_ROAST.get(kind)
@@ -460,14 +466,15 @@ def post_family_event(kind: str, filename: str, printer_id: str | None = None) -
         from . import roast_post
         line = roast_post.roast_for_print(
             filename, roast_status, printer_id=printer_id,
-            key=f"{roast_status}:{filename}")
+            key=f"{roast_status}:{identity or filename}")
     if line:
         text = f"{text}\n\n{line}"
     else:
         stage = FAMILY_EVENT_VOICE.get(kind)
         if stage:
             from ..core import status_voice
-            text = status_voice.voiced(text, stage, separator="\n", event_key=f"{filename}:{kind}")
+            text = status_voice.voiced(text, stage, separator="\n",
+                                       event_key=f"{identity or filename}:{kind}")
     return _mel().post(text, ping_kind=kind, ping_job_key=filename)
 
 
@@ -986,12 +993,14 @@ class BambuEventSink:
         self._default_pause_poster = pause_poster is None
         self._pause_poster = pause_poster or post_pause_alert
         self._external_identities: dict[str, str] = {}
+        self._default_terminal_poster = terminal_poster is None
         if terminal_poster is None:
             # The default terminal poster carries this sink's own
-            # printer_id down to the roast helper (#1672); an injected
-            # poster keeps the two-argument (kind, filename) contract.
-            terminal_poster = lambda kind, fn: post_family_event(
-                kind, fn, printer_id=printer_id)
+            # printer_id down to the roast helper (#1672) and the print's
+            # identity for its roast key (#2038); an injected poster keeps
+            # the two-argument (kind, filename) contract.
+            terminal_poster = lambda kind, fn, identity=None: post_family_event(
+                kind, fn, printer_id=printer_id, identity=identity)
         self._terminal_poster = terminal_poster
         if retirer is None:
             # Scoped to this sink's printer, like PauseAlerts (P2-176);
@@ -1080,7 +1089,7 @@ class BambuEventSink:
     def _terminal(self, filename, kind):
         external = filename in self._external
         self._external.discard(filename)
-        self._external_identities.pop(filename, None)
+        identity = self._external_identities.pop(filename, None)
         if external and self._default_pause_poster:
             try:
                 from . import print_alert_buttons as pab
@@ -1090,7 +1099,9 @@ class BambuEventSink:
         self._saw_inactive = True
         if self._light is not None:
             self._light.print_finished()
-        if external:
+        if external and self._default_terminal_poster:
+            self._terminal_poster(kind, filename, identity=identity)
+        elif external:
             self._terminal_poster(kind, filename)
         self._retirer(filename, retire_headline(
             "complete" if kind == "complete" else kind))

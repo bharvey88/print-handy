@@ -43,6 +43,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .. import __version__, doctor, healthcheck, logs, moonraker, printers, settings
@@ -736,3 +737,74 @@ def printer_status(data, printer_id, *, read=None, hardware_for=None,
     except Exception as exc:  # a records problem is no last job, never a failed status
         log.warning("printer status last job failed for %s: %s", printer_id, exc)
     return 200, body
+
+
+# The most printer reads one batch runs at once (#2036). A batch gets one
+# thread per read up to this ceiling, so every read starts together and
+# the batch waits for its slowest read instead of the sum of the hung
+# ones. The largest batch is the dashboard's: three reads per printer
+# (screen, status, spools). The Printers page schedules two and the bot's
+# outage poll one. 64 covers a 21-printer roster on the dashboard, past
+# any home or small print-farm setup. The reads are short blocking network
+# calls, so the threads mostly wait, and they end with the batch.
+_READ_WORKERS = 64
+
+# How long a read that had to queue behind the ceiling may run, counted
+# from the start of the batch. The read functions take no timeout of
+# their own to shorten, so the batch stops waiting instead: a queued read
+# that has not finished by then reads as a timeout, and one that never
+# started is dropped. A roster past the ceiling then still costs a page
+# about one timeout, not one per wave. 8 s is the longest single request
+# timeout on these paths (the screen discovery); status reads use 4 s and
+# the bot's poll 5 s.
+_QUEUED_READ_WAIT_S = 8
+
+
+def _settle(call):
+    try:
+        return call(), None
+    except Exception as exc:  # handed back for the caller's own handling
+        return None, exc
+
+
+def read_each(calls):
+    """Run each zero-argument call side by side and return their outcomes
+    in the order given: ``(value, None)``, or ``(None, exception)`` when
+    the call raised. One call's failure never touches another's outcome.
+    The calls must not share unlocked mutable state; callers keep that
+    (the dashboard's temperature history, say) on their own thread.
+
+    Up to ``_READ_WORKERS`` calls start at once and are waited for in
+    full, since each carries its own timeout. Calls past that ceiling get
+    what is left of ``_QUEUED_READ_WAIT_S``; one still running then is
+    ``(None, TimeoutError)`` and finishes on its own in the background."""
+    calls = list(calls)
+    if len(calls) < 2:
+        return [_settle(call) for call in calls]
+    workers = max(1, min(_READ_WORKERS, len(calls)))
+    deadline = time.monotonic() + _QUEUED_READ_WAIT_S
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="webui-read")
+    try:
+        futures = [pool.submit(_settle, call) for call in calls]
+        # The pool hands out work in submission order, so the first
+        # `workers` calls are the ones that started at once.
+        outcomes = [future.result() for future in futures[:workers]]
+        for future in futures[workers:]:
+            try:
+                outcomes.append(future.result(
+                    timeout=max(0.0, deadline - time.monotonic())))
+            except TimeoutError:
+                outcomes.append((None, TimeoutError(
+                    "this read waited behind other reads and ran out of time")))
+        return outcomes
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def settled(outcome):
+    """The value of one ``read_each`` outcome, or its exception raised
+    again here, so the caller's existing ``except`` handles it."""
+    value, exc = outcome
+    if exc is not None:
+        raise exc
+    return value

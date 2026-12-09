@@ -312,10 +312,12 @@ def test_prepared_intake_myminifactory_offers_the_connect_flow(env, tmp_path, mo
     assert not env.starts
 
 
-def test_download_never_carries_the_token_to_another_host():
+def test_download_never_carries_the_token_to_another_host(monkeypatch):
     # MyMiniFactory redirects a signed-in download to signed storage on
     # another host: the token must not go there (and that host rejects it).
     import urllib.request
+    # Each redirect target is checked for a public address; fake that lookup.
+    monkeypatch.setattr(jobs_sources, '_resolve_host_ips', lambda host: {'93.184.216.34'})
     handler = jobs_sources._DropAuthOnHostChange()
     req = urllib.request.Request('https://www.myminifactory.com/download/1?downloadfile=a.stl',
                                  headers={'Authorization': 'Bearer t', 'User-Agent': 'x'})

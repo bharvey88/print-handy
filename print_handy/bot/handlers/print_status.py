@@ -112,12 +112,21 @@ def _camera_frame(st, pid):
         return None
 
 
+def _print_name(filename):
+    """The readable name a status line or question shows for the printer's file (#2039).
+
+    Display only: every check and control below keeps the exact file name.
+    """
+    from print_handy.core import print_name
+    return print_name.chat_label(None, filename) if filename else "this print"
+
+
 def status_text(st, label):
-    """The status answer: state, file, progress, time left, layer, temperatures."""
+    """The status answer: state, print name, progress, time left, layer, temperatures."""
     state = str(st.get("state") or "unknown")
     lines = [f"**{label}** — {state}"]
     if st.get("filename"):
-        lines.append(f"File: {st['filename']}")
+        lines.append(f"Print: {_print_name(st['filename'])}")
     bits = []
     progress = st.get("progress")
     if isinstance(progress, (int, float)) and not isinstance(progress, bool):
@@ -309,7 +318,7 @@ def _job_changed_note(pid, asked):
     asked_file = str((asked or {}).get('filename') or '')
     if (asked_id and after_id and after_id != asked_id
             and str((after or {}).get('filename') or '') == asked_file):
-        return JOB_CHANGED_NOTE.format(name=asked_file or 'this file')
+        return JOB_CHANGED_NOTE.format(name=_print_name(asked_file))
     return ''
 
 
@@ -385,12 +394,13 @@ async def print_status_dispatch(event, gateway, **kwargs):
     filename = st.get('filename') or ''
     asked = dict(st)
     live_key = _live_key_for(source, gateway, _channel_pid(source, gateway, pid))
+    shown = _print_name(filename)
     if state == 'printing':
         choices = ['Pause', 'Stop', KEEP_LABEL]
-        question = f'Pause or stop {filename or "this print"}?'
+        question = f'Pause or stop {shown}?'
     else:
         choices = ['Resume', 'Stop', KEEP_LABEL]
-        question = f'Resume or stop {filename or "this print"}?'
+        question = f'Resume or stop {shown}?'
     answer = await _ask(adapter, source, metadata, live_key, question, choices)
     if answer in ('Pause', 'Resume'):
         from print_handy import printer_control
@@ -406,7 +416,7 @@ async def print_status_dispatch(event, gateway, **kwargs):
     elif answer == 'Stop':
         # /print-stop's rule: the stop itself takes a confirm question.
         confirm = await _ask(adapter, source, metadata, live_key,
-                             f'Stop {filename or "this print"}? It cannot be resumed from here.',
+                             f'Stop {shown}? It cannot be resumed from here.',
                              ['Stop the print', KEEP_LABEL])
         if confirm == 'Stop the print':
             from print_handy import printer_control

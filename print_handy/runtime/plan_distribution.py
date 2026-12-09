@@ -1,0 +1,383 @@
+"""Distribution proposals for a recorded multipart plan (#2037, slices 2 and 3).
+
+Builds the inputs of the pure planner (core.distribution_plan) from real
+state: the plates from a plan record and each plate's own JOB.json, the
+printers from the roster, each printer's adapter, hardware record and a
+fresh read-only idle check. The proposal can be kept on the plan record
+(``Plans/<plan_id>.json``) so it is there after a restart and after a
+plate's completion updates the plan.
+
+Opt-in: nothing here runs unless an operator asks for a proposal with
+``model_job distribution-plan``. A proposal is display and record only. It
+never slices, uploads or starts, and it never writes an approval, lease,
+start claim or bed-clear record: every assignment it records is "pending".
+The only printer contact is print_next.live_idle_check, the same read-only
+check a next-plate start runs before it does anything.
+
+Until per-destination geometry exists (#2037 slice 3 after the shared
+printer geometry lands), a plate counts as fitting a printer only when that
+printer's bed and height hold the bed the plate was laid out on. A smaller
+bed is never assumed to fit.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any, Callable, Mapping
+from urllib.error import URLError
+
+from .. import printers, settings
+from ..core import delivery, distribution_plan, printer_state
+from . import print_next, print_records, state_file
+
+RECORD_SCHEMA = "plan_distribution_record_v1"
+ASSIGNMENT_KEY = "distribution_assignment"
+FIT_RULE = "destination_bed_holds_source_bed"
+_NOT_IDLE = "printer is not idle"
+
+
+class DistributionError(ValueError):
+    """No proposal can be made for this plan. Nothing was recorded."""
+
+
+def read_printer(printer_id: str) -> dict[str, Any]:
+    """Ready and busy facts for one roster printer, from the next-plate start's own idle check.
+
+    Read only. A printer that cannot be reached, or whose state cannot be
+    read, is not ready and its busy state is unknown.
+    """
+    try:
+        print_next.live_idle_check(printer_id)
+    except (ConnectionError, TimeoutError, URLError) as exc:
+        return {"ready": False, "problems": [f"could not be reached ({_one_line(exc)})"], "busy": None}
+    except Exception as exc:  # fail closed: any other read error is not ready
+        text = _one_line(exc)
+        if isinstance(exc, RuntimeError) and text.startswith(_NOT_IDLE):
+            return {"ready": True, "problems": [], "busy": True, "busy_reason": "is busy" + text[len(_NOT_IDLE):]}
+        return {"ready": False, "problems": [text or type(exc).__name__], "busy": None}
+    return {"ready": True, "problems": [], "busy": False}
+
+
+def printer_snapshots(read: Callable[[str], Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """One planner snapshot per roster printer, in roster order."""
+    read = read or read_printer
+    rows = []
+    for entry in settings.printers():
+        pid = entry["id"]
+        view = settings.view_for(pid)
+        snap: dict[str, Any] = {"id": pid, "name": entry.get("name") or pid, "model": entry["model"]}
+        adapter = printers.get(entry["model"], view)
+        try:
+            state = printer_state.load(pid)
+        except Exception as exc:  # no record: the printer cannot be checked, so it gets nothing
+            state, missing = {}, f"has no readable hardware record ({_one_line(exc)})"
+        else:
+            missing = ""
+        # A size that is missing, not a number, NaN, infinite or not above zero is left out, so the
+        # printer reports no bed or height and nothing is proved to fit it or from it.
+        bed, height = state.get("bed_mm"), state.get("max_print_height_mm")
+        if isinstance(bed, (list, tuple)) and len(bed) >= 2 and _size(bed[0]) and _size(bed[1]):
+            snap["bed_mm"] = [float(bed[0]), float(bed[1])]
+        if _size(height):
+            snap["max_print_height_mm"] = float(height)
+        nozzle = (state.get("nozzle") or {}).get("diameter_mm") if isinstance(state.get("nozzle"), dict) else None
+        snap["profile"] = adapter.model.templates + (f" {float(nozzle):g} mm nozzle" if _size(nozzle) else "")
+        snap["loaded"] = _loaded(state)
+        snap["can_receive"] = adapter.connection != "offline" and delivery.PRINTER in delivery.methods(view)
+        snap["split_capable"] = _split_capable(adapter)
+        snap.update(read(pid))
+        if missing:
+            snap["ready"] = False
+            snap["problems"] = [*snap.get("problems", []), missing]
+        rows.append(snap)
+    return rows
+
+
+def plan_plates(plan: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """Planner plates for the plan's remaining plates, and the plan's source kind.
+
+    Each plate's parts, scale and material come from the plate's own
+    JOB.json, read only. A completed plate is not proposed again.
+    """
+    remaining = {str(part["id"]) for part, _done in print_next.remaining_parts(plan)}
+    if not remaining:
+        raise DistributionError("every plate of this plan is already complete")
+    plates, kinds, jobs = [], [], {}
+    for part in plan.get("parts") or []:
+        if not isinstance(part, dict) or str(part.get("id")) not in remaining:
+            continue
+        pid = str(part["id"])
+        job_json = part.get("job_json")
+        if not job_json:
+            raise DistributionError(f"{pid} does not record its JOB.json")
+        if job_json not in jobs:
+            try:
+                jobs[job_json] = json.loads(Path(str(job_json)).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise DistributionError(f"the JOB.json of {pid} is unreadable") from exc
+        job = jobs[job_json]
+        split = job.get("full_size_split_plan") if isinstance(job.get("full_size_split_plan"), dict) else {}
+        kinds.append("full_size_split" if split.get("plates")
+                     else str(plan.get("source_kind") or job.get("project_source_kind") or ""))
+        keys = part.get("component_keys") or _derived_keys(job, part.get("gcode_path"))
+        if not keys:
+            raise DistributionError(f"{pid} does not record which parts it holds")
+        try:
+            scale = float(split.get("scale", job.get("scale", 1.0)))
+        except (TypeError, ValueError) as exc:
+            raise DistributionError(f"the scale of {pid} is not a number") from exc
+        if not _size(scale):
+            raise DistributionError(f"the scale of {pid} is not a finite number above zero")
+        selection = _selection(job)
+        seconds = part.get("plate_estimate_seconds", part.get("estimated_part_seconds"))
+        plates.append({"id": pid, "label": part.get("label") or pid, "part_keys": [str(k) for k in keys],
+                       "scale": round(scale * 100, 4), "material": selection.get("material"),
+                       "color": selection.get("color"), "estimated_seconds": seconds,
+                       "source_printer_id": job.get("printer_id") or settings.default_printer_id()})
+    kind = "full_size_split" if kinds and all(k == "full_size_split" for k in kinds) else next(
+        (k for k in kinds if k != "full_size_split"), "")
+    return plates, kind
+
+
+def fits(plate: Mapping[str, Any], printer: Mapping[str, Any]) -> bool | str:
+    """True when the printer's bed and height hold the bed the plate was laid out on.
+
+    Every size must be a finite number above zero, on the source and on the
+    destination, before anything is compared: a NaN compares false both
+    ways and would otherwise read as a fit. A missing or unusable size fails
+    closed.
+    """
+    if not plate.get("required_bed_mm"):
+        return (f"{plate.get('id')} was laid out on {plate.get('source_printer_id')}, whose bed size is not "
+                "known, so its fit on another printer cannot be checked")
+    if not _size(plate.get("required_height_mm")):
+        return (f"{plate.get('id')} was laid out on {plate.get('source_printer_id')}, whose print height is not "
+                "known, so its fit on another printer cannot be checked")
+    verdict = distribution_plan.footprint_fit(plate, printer)
+    if verdict is not True:
+        return verdict
+    need, have = plate.get("required_height_mm"), printer.get("max_print_height_mm")
+    if not _size(have):
+        return f"{printer.get('name') or printer.get('id')} reports no print height"
+    if float(need) > float(have):
+        return (f"{plate.get('id')} needs {float(need):g} mm of height; "
+                f"{printer.get('name') or printer.get('id')} has {float(have):g} mm")
+    return True
+
+
+def propose(plan: Mapping[str, Any], read: Callable[[str], Mapping[str, Any]] | None = None) -> dict[str, Any]:
+    """A fresh proposal for the plan: its plates, the printer snapshots and the planner's result."""
+    plates, kind = plan_plates(plan)
+    snapshots = printer_snapshots(read)
+    by_id = {snap["id"]: snap for snap in snapshots}
+    for plate in plates:
+        source = by_id.get(plate["source_printer_id"]) or {}
+        if source.get("bed_mm"):
+            plate["required_bed_mm"] = list(source["bed_mm"])
+        if _size(source.get("max_print_height_mm")):
+            plate["required_height_mm"] = source["max_print_height_mm"]
+    try:
+        proposal = distribution_plan.plan_distribution(plates, snapshots, fit=fits, source_kind=kind)
+    except ValueError as exc:
+        raise DistributionError(str(exc)) from exc
+    if len(plates) == 1 and len(plan.get("parts") or ()) > 1:
+        proposal["reason"] = "Only one plate is left, so it stays on one printer."
+    return {"plates": plates, "printers": snapshots, "proposal": proposal}
+
+
+def record(plan_id: str, fresh: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep a proposal on the plan record, atomically. Returns the updated plan.
+
+    Each assigned plate gets its own pending assignment, and the plan gets a
+    ``distribution`` block holding the proposal and the plates it was made
+    for. A newer proposal replaces the old one whole. Nothing is approved.
+
+    The proposal was built before the lock was taken, so a plate can have
+    completed since. Under the lock the plates it was made for must still be
+    exactly the plan's remaining plates, or nothing is written and the
+    operator is asked for a fresh proposal. It is not rebuilt here: that
+    needs a fresh read of every printer, and printers are not read while the
+    plan is locked.
+    """
+    path = _plan_path(plan_id)
+    proposal = fresh["proposal"]
+    rows = {a["plate_id"]: a for a in proposal.get("assignments") or ()}
+    with state_file.locked(path, raise_on_timeout=True):
+        plan = print_next.load_plan(plan_id)
+        proposed = {str(p.get("id")) for p in fresh["plates"]}
+        left = {str(part.get("id")) for part, _done in print_next.remaining_parts(plan)}
+        if proposed != left:
+            raise DistributionError(_changed(plan_id, proposed, left))
+        for part in plan.get("parts") or []:
+            if not isinstance(part, dict):
+                continue
+            part.pop(ASSIGNMENT_KEY, None)
+            row = rows.get(str(part.get("id")))
+            if row:
+                part[ASSIGNMENT_KEY] = {
+                    **{key: row.get(key) for key in ("printer_id", "printer_model", "profile", "material",
+                                                     "color", "tool", "scale", "part_keys")},
+                    "approval": "pending", "state": "proposed",
+                    "assignment_digest": proposal["assignment_digest"]}
+        plan["distribution"] = {
+            "schema": RECORD_SCHEMA, "status": "proposed", "requested": "operator",
+            "recorded_at": print_records.utc_now(), "fit_rule": FIT_RULE,
+            "plates": fresh["plates"], "proposal": proposal}
+        print_records._atomic_write(path, json.dumps(plan, ensure_ascii=False, indent=2) + "\n")
+    return plan
+
+
+def recorded(plan: Mapping[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    """The proposal kept on the plan and any problems with it. Reads no printer."""
+    block = plan.get("distribution")
+    if not isinstance(block, dict):
+        return None, []
+    if block.get("schema") != RECORD_SCHEMA:
+        return block, [f"unknown distribution record schema {block.get('schema')!r}"]
+    proposal, plates = block.get("proposal") or {}, block.get("plates") or []
+    problems = distribution_plan.validate_distribution_plan(proposal, plates)
+    rows = {a.get("plate_id"): a for a in proposal.get("assignments") or ()}
+    for part in plan.get("parts") or []:
+        if not isinstance(part, dict):
+            continue
+        kept, row = part.get(ASSIGNMENT_KEY), rows.get(str(part.get("id")))
+        if (kept or {}).get("printer_id") != (row or {}).get("printer_id"):
+            problems.append(f"{part.get('id')}'s recorded printer does not match the proposal")
+    return block, problems
+
+
+def command(plan_id: str, *, keep: bool = False, show_recorded: bool = False, as_json: bool = False) -> str:
+    """The ``model_job distribution-plan`` answer: a fresh proposal, or the one kept on the plan."""
+    try:
+        plan = print_next.load_plan(plan_id)
+    except print_next.NextPlateError as exc:
+        raise DistributionError(str(exc)) from exc
+    if show_recorded:
+        block, problems = recorded(plan)
+        if block is None:
+            raise DistributionError(f"plan {plan_id} has no recorded distribution proposal")
+        if as_json:
+            return json.dumps({"plan_id": plan.get("plan_id"), "recorded": True, "problems": problems,
+                               "distribution": block}, indent=2)
+        return describe(plan, block, problems=problems)
+    fresh = propose(plan)
+    if keep:
+        plan = record(plan_id, fresh)
+        fresh = plan["distribution"]
+    if as_json:
+        return json.dumps({"plan_id": plan.get("plan_id"), "recorded": keep, "distribution": fresh}, indent=2)
+    return describe(plan, fresh)
+
+
+def describe(plan: Mapping[str, Any], block: Mapping[str, Any], problems: list[str] | None = None) -> str:
+    """Plain words for a proposal: each plate's printer, or why it has none, and each printer's state."""
+    proposal = block.get("proposal") or {}
+    plates = {p["id"]: p for p in block.get("plates") or () if isinstance(p, dict) and p.get("id")}
+    status = {str(p.get("id")): p.get("status") or "planned" for p in plan.get("parts") or () if isinstance(p, dict)}
+    names = {row.get("printer_id"): row.get("name") or row.get("printer_id") for row in proposal.get("printers") or ()}
+    lines = [f"Distribution proposal for {plan.get('title') or 'this project'} (plan {plan.get('plan_id')})",
+             (f"Recorded on the plan at {block['recorded_at']}." if block.get("recorded_at")
+              else "Not recorded. Add --record to keep it on the plan."),
+             "Proposal only: nothing is sliced, uploaded or started, and no approval is given."]
+    for problem in problems or ():
+        lines.append(f"Warning: {problem}.")
+    if proposal.get("offered"):
+        lines.append(f"Plates across {len({a['printer_id'] for a in proposal['assignments']})} printers:")
+        for a in proposal.get("assignments") or ():
+            plate = plates.get(a["plate_id"], {})
+            color = f" {a['color']}" if a.get("color") else ""
+            lines.append(f"- {_plate_name(a['plate_id'], plate)}: parts "
+                         f"{', '.join(a['part_keys'])} at {a['scale']:g}%, {a['material']}{color}. "
+                         f"Goes to {names.get(a['printer_id'], a['printer_id'])} ({a['printer_model']}), "
+                         f"tool {a['tool']}, profile {a['profile']}. "
+                         f"Plate {status.get(a['plate_id'], 'planned')}, approval {a.get('approval')}.")
+    else:
+        lines.append(f"Not offered: {proposal.get('reason')}")
+        for plate_id, plate in plates.items():
+            ok = [names.get(c["printer_id"], c["printer_id"]) for c in proposal.get("compatibility") or ()
+                  if c["plate_id"] == plate_id and c["ok"]]
+            lines.append(f"- {_plate_name(plate_id, plate)}: "
+                         + ("can go to " + ", ".join(ok) if ok else "no available printer can take it") + ".")
+    for row in proposal.get("unassigned") or ():
+        lines.append(f"{row['plate_id']} has no printer: " + "; ".join(row["reasons"]) + ".")
+    lines.append("Printers:")
+    for row in proposal.get("printers") or ():
+        lines.append(f"- {row['name']} ({row['model']}): " + ("available" if row["available"]
+                                                              else "not available: " + "; ".join(row["reasons"])))
+        for c in proposal.get("compatibility") or ():
+            if c["printer_id"] == row["printer_id"] and not c["ok"] and row["available"]:
+                lines.append(f"  - cannot take {c['plate_id']}: {c['reason']}")
+    seq = proposal.get("sequential") or {}
+    lines.append("One printer in sequence: " + (
+        "possible on " + ", ".join(names.get(p, p) for p in seq.get("printer_ids") or ())
+        if seq.get("feasible") else f"not possible now. {seq.get('reason')}"))
+    return "\n".join(lines)
+
+
+def _changed(plan_id: str, proposed: set[str], left: set[str]) -> str:
+    news = []
+    for ids, state in ((proposed - left, "no longer left to print"), (left - proposed, "now left to print")):
+        if ids:
+            names = sorted(ids)
+            news.append(f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} {state}")
+    return f"plan {plan_id} changed while the proposal was made: {' and '.join(news)}; ask for a fresh proposal"
+
+
+def _plate_name(plate_id: str, plate: Mapping[str, Any]) -> str:
+    label = plate.get("label")
+    return f"{plate_id}, {label}" if label and label != plate_id else plate_id
+
+
+def _plan_path(plan_id: str) -> Path:
+    return print_records.PLANS_DIR / f"{print_records._safe_slug(str(plan_id))}.json"
+
+
+def _selection(job: Mapping[str, Any]) -> dict[str, Any]:
+    decisions = job.get("color_decisions")
+    selection = decisions.get("selection") if isinstance(decisions, dict) else None
+    if not isinstance(selection, dict):
+        selection = job.get("filament_selection")
+    return selection if isinstance(selection, dict) else {}
+
+
+def _derived_keys(job: Mapping[str, Any], gcode_path: Any) -> list[str]:
+    if not gcode_path:
+        return []
+    want = Path(str(gcode_path)).resolve()
+    for row in job.get("derived_plates") or ():
+        if isinstance(row, dict) and row.get("gcode") and Path(str(row["gcode"])).resolve() == want:
+            return [str(k) for k in row.get("part_keys") or ()]
+    return []
+
+
+def _loaded(state: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Loaded slots or toolheads with a recorded material, as planner tools."""
+    slots = state.get("filament_slots")
+    rows = []
+    for key, slot in (slots.items() if isinstance(slots, dict) else ()):
+        if not isinstance(slot, dict) or slot.get("loaded") is False or not slot.get("material"):
+            continue
+        try:
+            tool = int(key)
+        except (TypeError, ValueError):
+            continue
+        rows.append({"tool": tool, "material": slot["material"], "color": slot.get("color")})
+    return rows
+
+
+def _split_capable(adapter) -> bool:
+    # The same rule the slicer applies before it slices a full-size split plan.
+    from ..jobs import slice as jobs_slice
+    generic = not (adapter.multi_slot and adapter.slots_bound_by_record)
+    return not generic or jobs_slice._u1_split_color_supported(adapter, {}, {"mode": "single_color"})
+
+
+def _size(value: Any) -> bool:
+    """A real number that is finite and above zero; NaN and infinity are not sizes."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value > 0)
+
+
+def _one_line(exc: BaseException) -> str:
+    return " ".join(str(exc).split())

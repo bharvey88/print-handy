@@ -44,9 +44,14 @@ class StockFlashforgeAdapter(PrinterAdapter):
         host = str(section.get("host") or "").strip()
         if not host:
             raise StockLanError("stock LAN host is not configured ([flashforge_stock] host)")
-        if not os.environ.get("AD5X_SERIAL", "").strip() or not os.environ.get("AD5X_CHECK_CODE", "").strip():
-            raise StockLanError("stock LAN credentials missing (AD5X_SERIAL, AD5X_CHECK_CODE)")
-        return StockClient(host)
+        # This printer's own variable names (#2036), the shared pair when the entry names none.
+        serial_env = str(section.get("serial_env") or "AD5X_SERIAL")
+        check_code_env = str(section.get("check_code_env") or "AD5X_CHECK_CODE")
+        missing = [name for name in (serial_env, check_code_env) if not os.environ.get(name, "").strip()]
+        if missing:
+            raise StockLanError(f"{self.display_name}: stock LAN credentials missing; set "
+                                f"{' and '.join(missing)} in the environment")
+        return StockClient(host, serial_env=serial_env, check_code_env=check_code_env)
 
     def control(self, action):
         """Pause, resume or stop the current job over stock LAN (jobCtl_cmd).

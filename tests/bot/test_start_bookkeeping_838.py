@@ -5,6 +5,7 @@ launch database (the root conftest points PRINT_HANDY_LAUNCH_DB at tmp).
 import asyncio
 
 from corpus import fake_discord
+from print_handy import settings
 from print_handy.bot import runtime
 from print_handy.core import launch_state
 
@@ -41,6 +42,28 @@ def test_no_pending_launch_posts_nothing(cfg):
     discord, core = make(cfg)
     run(core.announce_pending_launch())
     assert discord.sent == []
+
+
+def test_a_removed_printers_held_start_is_left_out_of_the_notice(cfg, tmp_path, monkeypatch):
+    """#2036: a lease a removed printer left behind blocks no roster printer, so the notice
+    that says new prints wait names only the roster printer's held start."""
+    monkeypatch.delenv("PRINT_HANDY_LAUNCH_DB")
+    monkeypatch.setattr(settings, "state_dir", lambda data=None: tmp_path)
+    base = cfg["printers"][0]
+    cfg["printers"] = [{**base, "id": pid} for pid in ("front-ad5x", "back-ad5x", "garage-ad5x")]
+    monkeypatch.setattr(settings, "current", lambda: cfg)
+    for pid in ("back-ad5x", "garage-ad5x"):
+        lease = launch_state.acquire(pid, remote=f"{pid}_part.gcode")
+        lease.submitting()
+        lease.uncertain("never confirmed")
+    launch_state.reset_submitted()
+    cfg["printers"] = [entry for entry in cfg["printers"] if entry["id"] != "back-ad5x"]
+    assert {row["printer"] for row in launch_state.pending()} == {"back-ad5x", "garage-ad5x"}
+    discord, core = make(cfg)
+    run(core.announce_pending_launch())
+    [notice] = discord.sent
+    assert "garage-ad5x_part.gcode" in notice and "back-ad5x_part.gcode" not in notice
+    assert "launches are held" not in notice
 
 
 def test_a_leased_row_that_never_submitted_posts_nothing(cfg):

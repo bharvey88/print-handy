@@ -222,11 +222,12 @@ def _probe_sdcp(fields, secrets, timeout_s, client_factory):
 
 def _probe_octoprint(fields, secrets, timeout_s, opener):
     url = str(fields.get("octoprint_url") or "").strip().rstrip("/")
+    key_env = str(fields.get("octoprint_api_key_env") or "OCTOPRINT_API_KEY")
     if not url:
         return _fail("config", "no OctoPrint URL was given")
     if not secrets.get("api_key"):
-        return _fail("missing_secret", "no OctoPrint API key is stored yet — the printer cannot "
-                                       "be tested until OCTOPRINT_API_KEY is set")
+        return _fail("missing_secret", "no OctoPrint API key is stored yet; the printer cannot "
+                                       f"be tested until {key_env} is set")
     try:
         status, payload = _http_get_json(url + "/api/version",
                                          headers={"X-Api-Key": secrets["api_key"]},
@@ -234,7 +235,7 @@ def _probe_octoprint(fields, secrets, timeout_s, opener):
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             return _fail("auth", f"OctoPrint at {url} refused the API key (HTTP {exc.code}); "
-                                 "re-check the key stored as OCTOPRINT_API_KEY")
+                                 f"re-check the key stored as {key_env}")
         return _fail("protocol", f"OctoPrint at {url} answered HTTP {exc.code} on /api/version")
     except (urllib.error.URLError, OSError, TimeoutError):
         return _fail("unreachable", f"nothing answered at {url} — check OctoPrint is running "
@@ -256,9 +257,11 @@ def _probe_stock(fields, secrets, timeout_s, post):
     host = str(fields.get("host") or "").strip()
     serial = str(secrets.get("serial") or "").strip()
     code = str(secrets.get("check_code") or "").strip()
+    names = (f"{fields.get('serial_env') or 'AD5X_SERIAL'} and "
+             f"{fields.get('check_code_env') or 'AD5X_CHECK_CODE'}")
     if not serial or not code:
         return _fail("missing_secret", "the stock Flashforge credentials are not both stored "
-                                       "yet (AD5X_SERIAL and AD5X_CHECK_CODE) — the printer "
+                                       f"yet ({names}); the printer "
                                        "cannot be tested until they are")
     try:
         endpoint = _endpoint(host, DETAIL_PATH)
@@ -281,7 +284,7 @@ def _probe_stock(fields, secrets, timeout_s, post):
                                  "is idle")
     if reply.get("code") != 0:
         return _fail("auth", "the printer refused the stored serial number / check code pair; "
-                             "re-check AD5X_SERIAL and AD5X_CHECK_CODE")
+                             f"re-check {names}")
     detail_obj = reply.get("detail")
     if not isinstance(detail_obj, dict):
         return _fail("protocol", f"the answer from {host}:8898 carried no printer detail")

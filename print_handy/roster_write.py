@@ -56,9 +56,9 @@ _HEADER = "# Written by Print Handy guided printer onboarding (#537). Edit freel
 
 # Roster entry keys in the order a hand-written entry would use.
 _ENTRY_ORDER = ("id", "model", "name", "chat_id", "moonraker_url", "moonraker_ws_url",
-                "octoprint_url", "camera_snapshot_url", "lan_host", "lan_serial",
-                "lan_access_code_env", "start_confirm_s", "link_host", "api_key_env",
-                "host", "nozzle_type", "tool_count", "bed_mm", "max_print_height_mm",
+                "octoprint_url", "octoprint_api_key_env", "camera_snapshot_url", "lan_host",
+                "lan_serial", "lan_access_code_env", "start_confirm_s", "link_host", "api_key_env",
+                "host", "serial_env", "check_code_env", "nozzle_type", "tool_count", "bed_mm", "max_print_height_mm",
                 "accessories")
 
 # The legacy per-printer keys a conversion removes from the file, per section —
@@ -67,11 +67,12 @@ _ENTRY_ORDER = ("id", "model", "name", "chat_id", "moonraker_url", "moonraker_ws
 # command, …) is global and stays.
 _LEGACY_KEYS = {
     "printer": ("model", "name", "vendor", "nozzle_type", "tool_count", "build_plate"),
-    "services": ("moonraker_url", "moonraker_ws_url", "octoprint_url", "camera_snapshot_url"),
+    "services": ("moonraker_url", "moonraker_ws_url", "octoprint_url", "octoprint_api_key_env",
+                 "camera_snapshot_url"),
     "bambu": ("lan_host", "lan_serial", "lan_access_code_env", "start_confirm_s"),
     "prusa": ("link_host", "api_key_env"),
     "elegoo_sdcp": ("host",),
-    "flashforge_stock": ("host",),
+    "flashforge_stock": ("host", "serial_env", "check_code_env"),
 }
 
 
@@ -141,6 +142,10 @@ def _converted_entry(resolved):
         entry["start_confirm_s"] = resolved["start_confirm_s"]
     if resolved.get("api_key_env") not in (None, "", "PRUSA_LINK_API_KEY"):
         entry["api_key_env"] = resolved["api_key_env"]
+    for key, default in (("octoprint_api_key_env", "OCTOPRINT_API_KEY"),
+                         ("serial_env", "AD5X_SERIAL"), ("check_code_env", "AD5X_CHECK_CODE")):
+        if resolved.get(key) not in (None, "", default):
+            entry[key] = resolved[key]
     model_printer = printer_registry.MODELS[entry["model"]].defaults().get("printer") or {}
     for key in ("nozzle_type", "tool_count", "build_plate", *settings.PRINTER_ENTRY_GEOMETRY_KEYS):
         if key not in resolved:

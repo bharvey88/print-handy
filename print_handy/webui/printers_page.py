@@ -5,8 +5,9 @@ Adding goes through :func:`print_handy.roster_write.add_printer`, the same
 writer guided onboarding uses: the candidate file is validated by the real
 settings loader, the previous file is backed up, the write is atomic, and
 an existing printer is never dropped. Secrets (a Bambu access code, a
-PrusaLink API key) are never typed here; the entry names the environment
-variable that carries them, as onboarding does.
+PrusaLink or OctoPrint API key, a stock Flashforge serial and check code)
+are never typed here; the entry names the environment variable that
+carries them, as onboarding does.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .. import printers
-from ..bot.guided import _bambu_env_name, _prusa_env_name
+from ..bot.guided import _bambu_env_name, _octoprint_env_name, _prusa_env_name, _stock_env_names
+from ..core import print_name
 from . import shell
 from .pages import CSRF_FIELD
 
@@ -57,6 +59,10 @@ def build_entry(form, roster):
             entry["lan_access_code_env"] = _bambu_env_name(pid)
         elif conn == "prusalink":
             entry["api_key_env"] = _prusa_env_name(pid)
+        elif conn == "octoprint":
+            entry["octoprint_api_key_env"] = _octoprint_env_name(pid)
+        elif conn == "flashforge_stock":
+            entry["serial_env"], entry["check_code_env"] = _stock_env_names(pid)
     return entry, None
 
 
@@ -126,10 +132,13 @@ def add(form, roster, *, environ=None):
             return False, ("Could not save activation state. The previous settings were restored. "
                            "Nothing was restarted.")
     secret = ""
-    for key in ("lan_access_code_env", "api_key_env"):
-        if entry.get(key):
-            secret = (f" Put its secret in the environment variable {entry[key]} "
-                      "before restarting.")
+    names = [entry[key] for key in ("lan_access_code_env", "api_key_env", "octoprint_api_key_env",
+                                    "serial_env", "check_code_env") if entry.get(key)]
+    if len(names) == 1:
+        secret = f" Put its secret in the environment variable {names[0]} before restarting."
+    elif names:
+        secret = (f" Put its secrets in the environment variables {' and '.join(names)} "
+                  "before restarting.")
     layer = ""
     if result.get("stripped_keys"):
         names = ", ".join(result["stripped_keys"])
@@ -142,6 +151,16 @@ def add(form, roster, *, environ=None):
                   f"{secret}{layer} {effect} {report} "
                   "Restart Print Handy, not the printer firmware. "
                   "If activation fails, restore the backup. Nothing was restarted.")
+
+
+def carries_screen(entry):
+    """True when this roster entry's card carries the printer screen.
+
+    The printer screen view (#1303) discovers its screen through
+    Moonraker, so only Moonraker printers carry the screen; the full
+    view itself explains when no screen is published."""
+    model = printers.MODELS.get(entry.get("model") or "")
+    return model is not None and model.vendor.connection == "moonraker"
 
 
 def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_THEME,
@@ -170,10 +189,7 @@ def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_T
         pid = quote(str(entry["id"]), safe="")
         default = ' <span class="badge ok">Default printer</span>' if entry.get("default") else ""
         model = printers.MODELS.get(entry.get("model") or "")
-        # The printer screen view (#1303) discovers its screen through
-        # Moonraker, so only Moonraker printers carry the screen; the
-        # full view itself explains when no screen is published.
-        moonraker = model is not None and model.vendor.connection == "moonraker"
+        moonraker = carries_screen(entry)
         screen_link = ""
         name = entry.get("name") or entry["id"]
         model_words = model.label if model is not None else ""
@@ -196,10 +212,18 @@ def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_T
             filename = live.get("filename") or ""
             last_job = live.get("last_job") or ""
             active = state in ("printing", "paused", "error")
+            # The readable name shows; the printer's own file name stays on hover (#2039).
+            # last_job is a record's title, so it resolves as one: a path or a generated
+            # file name is cleaned, and a title such as "A/B bracket" keeps its slash.
+            if filename and (active or not last_job):
+                job = print_name.resolve(None, filename)
+            else:
+                job = print_name.resolve(last_job) if last_job else None
+            on_hover = f' title="{esc(job.original)}"' if job else ""
             if filename and active:
-                status_line += f'<p class="muted">Current job: {esc(filename)}</p>'
-            elif last_job or (filename and not active):
-                status_line += f'<p class="muted">Last job: {esc(last_job or filename)}</p>'
+                status_line += f'<p class="muted"{on_hover}>Current job: {esc(job.label)}</p>'
+            elif job:
+                status_line += f'<p class="muted"{on_hover}>Last job: {esc(job.label)}</p>'
             elif state == "unavailable" and live.get("detail"):
                 status_line += f'<p class="muted">{esc(live["detail"])}</p>'
         settings_col = (

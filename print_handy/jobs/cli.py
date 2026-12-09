@@ -152,6 +152,7 @@ def _main():
     outcome=rl.add_mutually_exclusive_group()
     outcome.add_argument("--started",action="store_true",help="the operator saw that start reach the printer")
     outcome.add_argument("--not-started",action="store_true",help="the operator saw that the printer never started it")
+    rl.add_argument("--printer",default=None,help="roster id of the printer, or of a removed printer whose lease is still held (default: the default printer)")
     rt=sub.add_parser("routine-receipt",help="immediate typical-duration receipt for a calibration routine (no printer contact)"); rt.add_argument("routine",choices=sorted(ROUTINE_TYPICAL_MIN))
     sub.add_parser("routine-status",help="read-only accepted/running/completed phase from Klipper idle_timeout")
     for x in (f,s):
@@ -178,6 +179,12 @@ def _main():
     cad.add_argument("--execute", action="store_true", help="invoke OpenSCAD CLI to render boolean split halves and verify volume conservation")
     m=sub.add_parser("plate-manifest",help="read-only source plate inventory; does not authorize slicing")
     m.add_argument("source_3mf")
+    dp=sub.add_parser("distribution-plan",help="opt-in proposal of which compatible printer could take each remaining plate of a multipart plan; never slices, uploads, starts or approves")
+    dp.add_argument("plan_id")
+    dp_mode=dp.add_mutually_exclusive_group()
+    dp_mode.add_argument("--record",action="store_true",help="keep the proposal on the plan record (every plate stays pending approval)")
+    dp_mode.add_argument("--recorded",action="store_true",help="show the proposal kept on the plan; reads no printer")
+    dp.add_argument("--json",dest="as_json",action="store_true",help="print the proposal as JSON")
     r=sub.add_parser("record-start",help="after a confirmed print start: write the JSON print record"); r.add_argument("gcode"); r.add_argument("--moonraker-name"); r.add_argument("--started-at",help="ISO UTC, default now")
     prep = sub.add_parser("prepare-first-layer", help="offline: generate and slice a one-layer test; never upload or start")
     prep.add_argument("--slot", type=int, required=True)
@@ -247,6 +254,13 @@ def _main():
         prepare_first_layer(a.slot, a.color, a.material, a.spoolman_id, slicer=a.slicer); return
     if a.cmd=="plate-manifest":
         print(json.dumps(plate_manifest(a.source_3mf),indent=2)); return
+    if a.cmd=="distribution-plan":
+        from ..runtime import plan_distribution
+        try:
+            print(plan_distribution.command(a.plan_id, keep=a.record, show_recorded=a.recorded, as_json=a.as_json))
+        except plan_distribution.DistributionError as exc:
+            raise SystemExit(f"REFUSED: {exc}. Nothing recorded, sliced, uploaded or started.")
+        return
     if a.cmd=="record-start":
         record_start(a.gcode, a.moonraker_name, a.started_at); return
     if a.cmd=="filament-select":
@@ -276,11 +290,13 @@ def _main():
         print(json.dumps(read_filament_telemetry(st), indent=2))
         return
     if a.cmd=="reconcile-launch":
-        key=_job_printer_id(None)
+        key=launch_state.lease_printer(a.printer) if a.printer else _job_printer_id(None)
         if a.started or a.not_started:
             launch_state.resolve(key, "started" if a.started else "not_started")
         else:
-            print(json.dumps(launch_state.pending(key), indent=2))
+            # Without --printer, also show leases a removed printer left behind: nothing else lists them.
+            rows=launch_state.pending(key)+([] if a.printer else launch_state.pending_removed())
+            print(json.dumps(rows, indent=2))
         return
     if a.cmd=="routine-receipt":
         print(routine_receipt(a.routine)); return

@@ -3893,7 +3893,9 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                                                          int((fit_state.get('bed_mm') or BED)[0]),
                                                          brim_policy=options.get('brim_policy'), state=fit_state),
                                                   voice=_voice('split', source, iid))
-            except Exception:
+            except Exception as exc:
+                if not (rotate_100 or single_body or split_unsupported):
+                    logger.warning('could not compute the full-size split plan; no split offered: %s', exc)
                 split_plan = None
             try:
                 if rotate_100 or split_plan or single_body or split_unsupported:
@@ -3906,7 +3908,9 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                                                               brim_policy=options.get('brim_policy'),
                                                               state=fit_state),
                                                        voice=_voice('split', source, iid))
-            except Exception:
+            except Exception as exc:
+                if not (rotate_100 or split_plan or single_body or split_unsupported):
+                    logger.warning('could not check for a full-size split; no split offered: %s', exc)
                 full_size_split = False
             if split_plan:
                 options['split_plan'] = split_plan
@@ -4184,6 +4188,9 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
         # turn is worked out from the authored pose, so pressing it again
         # would record the same turn and change nothing).
         offer_reorient = True
+        # Extend and sink share the mesh_repair quip key, so a second repair
+        # in this intake would replay the first one's line: it stays factual.
+        repair_voiced = False
         # The Ready question is composed from the finished first slice: the
         # with-supports offer (and the reason shown for it) depends on that
         # slice's warnings, so a free-running slice is waited out in full.
@@ -4587,11 +4594,11 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                     # manifest/clearance updates written below.
                     await early.discard()
                     res = support_clearance.extend_underside(path, gap_mm=f['clearance_mm']['min'])
+                    notice = (f"Extended underside to touch build plate ({res['modified_vertices']} vertices adjusted, "
+                              f"added {res.get('added_volume_mm3', 0):.0f} mm3). Re-analyzing...")
                     await adapter.send(chat_id=source.chat_id, metadata=metadata,
-                                       content=_voiced(
-                                           f"Extended underside to touch build plate ({res['modified_vertices']} vertices adjusted, "
-                                           f"added {res.get('added_volume_mm3', 0):.0f} mm3). Re-analyzing...",
-                                           'mesh_repair', source, iid))
+                                       content=notice if repair_voiced else _voiced(notice, 'mesh_repair', source, iid))
+                    repair_voiced = True
                     new_sha = gcode_artifact.file_sha256(path)
                     decisions['source_sha256'] = new_sha
                     manifest['source_sha256'] = new_sha
@@ -4622,11 +4629,11 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                     f = opt['finding']
                     await early.discard()  # see the extend action above
                     res = support_clearance.sink_model(path, dz=f['clearance_mm']['max'])
+                    notice = (f"Flattened model to plate by sinking {res['sink_mm']} mm "
+                              f"({res.get('removed_volume_mm3', 0):.0f} mm3 ends up below the plate and is clipped). Re-analyzing...")
                     await adapter.send(chat_id=source.chat_id, metadata=metadata,
-                                       content=_voiced(
-                                           f"Flattened model to plate by sinking {res['sink_mm']} mm "
-                                           f"({res.get('removed_volume_mm3', 0):.0f} mm3 ends up below the plate and is clipped). Re-analyzing...",
-                                           'mesh_repair', source, iid))
+                                       content=notice if repair_voiced else _voiced(notice, 'mesh_repair', source, iid))
+                    repair_voiced = True
                     new_sha = gcode_artifact.file_sha256(path)
                     decisions['source_sha256'] = new_sha
                     manifest['source_sha256'] = new_sha

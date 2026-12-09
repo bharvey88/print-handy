@@ -496,20 +496,6 @@ def _ask_camera(w, rec, prefix=""):
                          "Print Handy posts the finished video; archiving is optional (timelapse.* settings).")
 
 
-def _claim_secret(secrets, notes, name, value, rec):
-    """Store a secret under a name shared by every printer (the stock Flashforge and
-    OctoPrint secrets have one global env name in this version). The first value
-    wins — update_env would keep it anyway — and a differing later value is called
-    out in the notes instead of being silently dropped."""
-    if not value:
-        return
-    if name in secrets and secrets[name] != value:
-        notes.append(f"{rec['display']}: its {name} value differs from an earlier printer's; the .env "
-                     "keeps the first value, so set this printer's secret by hand if they must differ.")
-        return
-    secrets[name] = value
-
-
 def build_plan(w):
     """Ask every question. Returns a plan dict; nothing is written or run here."""
     first = _ask_printer(w)
@@ -664,9 +650,16 @@ def build_plan(w):
                 if rec["bambu_code"]:
                     secrets[env_name] = rec["bambu_code"]
             if rec["stock_lan"]:
+                # Per-printer names (#2036), as for Bambu and Prusa, so two stock
+                # printers each keep their own serial and check code.
+                serial_env = "AD5X_SERIAL_" + secret_env_form(rec["id"])
+                code_env = "AD5X_CHECK_CODE_" + secret_env_form(rec["id"])
                 entry.update(rec["stock_lan"])
-                _claim_secret(secrets, notes, "AD5X_SERIAL", rec["stock_serial"], rec)
-                _claim_secret(secrets, notes, "AD5X_CHECK_CODE", rec["stock_code"], rec)
+                entry.update(serial_env=serial_env, check_code_env=code_env)
+                if rec["stock_serial"]:
+                    secrets[serial_env] = rec["stock_serial"]
+                if rec["stock_code"]:
+                    secrets[code_env] = rec["stock_code"]
             if rec["prusa_link"]:
                 env_name = "PRUSA_LINK_API_KEY_" + secret_env_form(rec["id"])
                 entry.update(rec["prusa_link"])
@@ -675,7 +668,11 @@ def build_plan(w):
                     secrets[env_name] = rec["prusa_key"]
             if rec["elegoo_sdcp_host"]:
                 entry.update(rec["elegoo_sdcp_host"])
-            _claim_secret(secrets, notes, "OCTOPRINT_API_KEY", rec["octoprint_key"], rec)
+            if entry.get("octoprint_url"):
+                env_name = "OCTOPRINT_API_KEY_" + secret_env_form(rec["id"])
+                entry["octoprint_api_key_env"] = env_name
+                if rec["octoprint_key"]:
+                    secrets[env_name] = rec["octoprint_key"]
             entries.append(entry)
             roster_rows.append({"id": rec["id"], "display": rec["display"], "model": rec["key"],
                                 "chat_id": rec["chat_id"]})

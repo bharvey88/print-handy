@@ -848,6 +848,19 @@ def _prusa_env_name(printer_id):
     return "PRUSA_LINK_API_KEY_" + secret_env_form(printer_id)
 
 
+def _octoprint_env_name(printer_id):
+    """The per-printer OctoPrint API key variable (#2036, same derivation rule)."""
+    from ..setup_wizard import secret_env_form
+    return "OCTOPRINT_API_KEY_" + secret_env_form(printer_id)
+
+
+def _stock_env_names(printer_id):
+    """The per-printer stock Flashforge (serial, check code) variables (#2036)."""
+    from ..setup_wizard import secret_env_form
+    form = secret_env_form(printer_id)
+    return "AD5X_SERIAL_" + form, "AD5X_CHECK_CODE_" + form
+
+
 def _derive_printer_id(name, taken_ids):
     """The roster id for a chosen display name: the settings loader's slug
     rule, uniquified with a numeric suffix (ids are append-stable keys).
@@ -1032,12 +1045,13 @@ def _onboard_step_defs(session, probe_runner=None):
     """The step definitions for the session's domain, prompts interpolated
     with the derived id / secret variable names, rebuilt per render."""
     answers = session["ob_answers"]
-    existing = session["ob_existing"]
     pid = answers.get("printer_id") or "printer"
     model_key = answers.get("model")
     label = printers.MODELS[model_key].label if model_key else ""
     bambu_env = _bambu_env_name(pid)
     prusa_env = _prusa_env_name(pid)
+    octo_env = _octoprint_env_name(pid)
+    stock_serial_env, stock_code_env = _stock_env_names(pid)
     env_hint = (
         "Store it in the profile/data folder's `.env` file (file mode 600), "
         "the same place this bot's own secrets live.")
@@ -1127,23 +1141,17 @@ def _onboard_step_defs(session, probe_runner=None):
         "octo_secret": Step(
             "octo_secret", _STEP_LABELS_OB["octo_secret"],
             "OctoPrint's API key is a secret and is never collected here. "
-            "Store it as `$OCTOPRINT_API_KEY`. " + env_hint +
-            (" Note: that is one shared name — the OctoPrint printer you "
-             "already have uses it too, so both printers must accept the same "
-             "key; a second OctoPrint printer cannot hold a different one "
-             "today." if "octoprint" in existing["connections"] else "") +
+            f"Store it as `${octo_env}`. That per-printer name keeps it "
+            "separate from your other OctoPrint printers. " + env_hint +
             " Reply `stored` when it is saved (the connection test uses it "
             "next), or `skip` to save the printer unverified instead.",
             _validate_secret_stored),
         "stock_secrets": Step(
             "stock_secrets", _STEP_LABELS_OB["stock_secrets"],
             "The stock Flashforge API needs two secrets: the printer serial "
-            "(`$AD5X_SERIAL`) and its check code (`$AD5X_CHECK_CODE`). They "
-            "are never collected here. " + env_hint +
-            (" Note: those are shared names — the stock printer you already "
-             "have uses them too, so both printers must share one serial and "
-             "check code today." if "flashforge_stock" in existing["connections"]
-             else "") +
+            f"(`${stock_serial_env}`) and its check code (`${stock_code_env}`). "
+            "These per-printer names keep them separate from your other stock "
+            "printers. They are never collected here. " + env_hint +
             " Reply `stored` when both are saved (the connection test uses "
             "them next), or `skip` to save the printer unverified instead.",
             _validate_secret_stored),
@@ -1231,8 +1239,12 @@ def _onboard_entry(answers):
                      api_key_env=_prusa_env_name(answers["printer_id"]))
     elif conn in ("elegoo_sdcp", "flashforge_stock") and answers.get("host"):
         entry["host"] = answers["host"]
+        if conn == "flashforge_stock":
+            serial_env, code_env = _stock_env_names(answers["printer_id"])
+            entry.update(serial_env=serial_env, check_code_env=code_env)
     elif conn == "octoprint" and answers.get("octoprint_url"):
-        entry["octoprint_url"] = answers["octoprint_url"]
+        entry.update(octoprint_url=answers["octoprint_url"],
+                     octoprint_api_key_env=_octoprint_env_name(answers["printer_id"]))
     return entry
 
 
@@ -1252,10 +1264,11 @@ def _default_onboard_probe(answers):
     elif conn == "prusalink":
         secrets["api_key"] = _config.profile_env_value(_prusa_env_name(pid))
     elif conn == "octoprint":
-        secrets["api_key"] = _config.profile_env_value("OCTOPRINT_API_KEY")
+        secrets["api_key"] = _config.profile_env_value(_octoprint_env_name(pid))
     elif conn == "flashforge_stock":
-        secrets["serial"] = _config.profile_env_value("AD5X_SERIAL")
-        secrets["check_code"] = _config.profile_env_value("AD5X_CHECK_CODE")
+        serial_env, code_env = _stock_env_names(pid)
+        secrets["serial"] = _config.profile_env_value(serial_env)
+        secrets["check_code"] = _config.profile_env_value(code_env)
     result = connection_probe.probe(conn, _onboard_entry(answers), secrets)
     if result.ok:
         extra = {key: result.detail[key] for key in ("geometry", "geometry_error")
@@ -1372,10 +1385,11 @@ def _onboard_secret_line(answers):
         return f"- Secret: API key in `${_prusa_env_name(pid)}` ({state})"
     if conn == "octoprint" and answers.get("octoprint_url"):
         state = "stored" if answers.get("octo_secret") else "not stored — unverified"
-        return f"- Secret: API key in `$OCTOPRINT_API_KEY` ({state})"
+        return f"- Secret: API key in `${_octoprint_env_name(pid)}` ({state})"
     if conn == "flashforge_stock" and answers.get("host"):
         state = "stored" if answers.get("stock_secrets") else "not stored — unverified"
-        return f"- Secrets: `$AD5X_SERIAL` + `$AD5X_CHECK_CODE` ({state})"
+        serial_env, code_env = _stock_env_names(pid)
+        return f"- Secrets: `${serial_env}` + `${code_env}` ({state})"
     if conn == "moonraker" and answers.get("moonraker_url"):
         side = ("stock side channel stored" if answers.get("zmod_secrets")
                 else "stock side channel off")

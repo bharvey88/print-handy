@@ -1054,6 +1054,9 @@ def update_multipart_plan(data: Mapping[str, Any]) -> tuple[str | None, bool]:
         "updated_at": data.get("completed_at"),
         "parts": parts,
     }
+    # A recorded distribution proposal (#2037) outlives every plate's completion.
+    if isinstance(existing, dict) and isinstance(existing.get("distribution"), dict):
+        payload["distribution"] = existing["distribution"]
     _atomic_write(json_path, json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     return plan_id, bool(parts) and all(part.get("status") == "completed" for part in parts)
 
