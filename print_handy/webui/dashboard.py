@@ -65,6 +65,7 @@ list. The dashboard never breaks the Status page it rides on.
 """
 from __future__ import annotations
 
+import functools
 import html
 import logging
 import re
@@ -497,8 +498,16 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
     if hardware_for is None:
         hardware_for = controls_module._hardware_record
     controls_on = controls_module.controls_enabled(data)
-    for entry in entries:
+    # The reads that can wait on a printer or Spoolman run side by side
+    # (#2036); the cards are still built here, in roster order, so the
+    # temperature history is only ever touched from this thread.
+    reads = (screen_for, status_for, spools_for)
+    outcomes = status_module.read_each(
+        functools.partial(read, entry["id"]) for entry in entries for read in reads)
+    for index, entry in enumerate(entries):
         printer_id = entry["id"]
+        screen_read, status_read, spools_read = outcomes[
+            index * len(reads):(index + 1) * len(reads)]
         card = {"id": printer_id, "name": entry.get("name") or printer_id,
                 "model": entry.get("model") or "", "default": printer_id == default_id,
                 "live": {}, "state": "unavailable", "detail": "",
@@ -511,7 +520,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
         except Exception as exc:  # identity facts only; the card still renders
             log.debug("dashboard view failed for %s: %s", printer_id, exc)
         try:
-            card["screen"] = bool(screen_for(printer_id))
+            card["screen"] = bool(status_module.settled(screen_read))
         except Exception as exc:  # a failed screen check is no panel
             log.debug("dashboard screen check failed for %s: %s", printer_id, exc)
         try:
@@ -519,7 +528,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
         except Exception as exc:  # no panel facts is a note, never a broken card
             log.warning("dashboard hardware read failed for %s: %s", printer_id, exc)
         try:
-            _code, body = status_for(printer_id)
+            _code, body = status_module.settled(status_read)
             live = (body or {}).get("status") or {}
             card["live"] = live
             card["state"] = str(live.get("state") or "unavailable")
@@ -537,7 +546,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
             card["detail"] = UNREACHABLE_TEXT
         card["history"] = history.samples(printer_id)
         try:
-            code, sbody = spools_for(printer_id)
+            code, sbody = status_module.settled(spools_read)
             if code == 200 and (sbody or {}).get("ok"):
                 card["spools"] = {"slots": sbody.get("slots") or [],
                                   "shelf": sbody.get("shelf") or []}
