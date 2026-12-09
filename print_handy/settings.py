@@ -2563,6 +2563,8 @@ def load(home=None, local=None, environ=None, user=None):
     # layout.spacing fills the gap/margin keys; a key the operator set anywhere wins.
     apply_spacing_preset(data, _explicit_keys(home_data, extra, env_layer))
     data = validate(data)
+    # A legacy single-printer config has one entry too, captured from its [services] and
+    # [flashforge_stock] sections, so its custom variable names are registered here as well.
     logs.add_secret_env_names(entry.get(key) for entry in data["printers"]
                               for key in PRINTER_SECRET_ENV_KEYS)
     return data

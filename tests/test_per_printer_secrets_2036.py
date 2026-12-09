@@ -289,6 +289,40 @@ def test_values_of_roster_named_secrets_are_masked_in_logs(tmp_path, monkeypatch
         assert value not in output
 
 
+# A legacy single-printer config names its own variable in [services] or [flashforge_stock].
+# The names end in no secret suffix, so only the loader can say these are secrets.
+LEGACY_CUSTOM_NAMES = [
+    ("printer:\n  model: octoprint.ender3\n"
+     "services:\n  octoprint_url: http://192.0.2.40\n  octoprint_api_key_env: OCTO_LEGACY_CREDENTIAL\n",
+     "OCTO_LEGACY_CREDENTIAL", "octolegacyvalue01"),
+    ("printer:\n  model: flashforge_stock.ad5x\n"
+     "flashforge_stock:\n  host: 192.0.2.41\n  serial_env: STOCK_LEGACY_SERIAL_NO\n",
+     "STOCK_LEGACY_SERIAL_NO", "SNLEGACYVALUE01"),
+    ("printer:\n  model: flashforge_stock.ad5x\n"
+     "flashforge_stock:\n  host: 192.0.2.41\n  check_code_env: STOCK_LEGACY_CODE\n",
+     "STOCK_LEGACY_CODE", "legacycode01"),
+]
+
+
+@pytest.mark.parametrize("text, name, value", LEGACY_CUSTOM_NAMES,
+                         ids=["octoprint_api_key_env", "serial_env", "check_code_env"])
+def test_values_of_legacy_custom_named_secrets_are_masked_in_logs(tmp_path, monkeypatch, log_stream,
+                                                                   text, name, value):
+    import logging
+
+    from print_handy import logs
+
+    # Start from an empty registry so a name an earlier load registered cannot hide a miss.
+    monkeypatch.setattr(logs, "_roster_secret_envs", set())
+    monkeypatch.setenv(name, value)
+    _load(tmp_path, text)
+    stream = log_stream("text")
+    logging.getLogger("print_handy.printers.octoprint.adapter").warning("printer replied with %s", value)
+    output = stream.getvalue()
+    assert "printer replied" in output
+    assert value not in output
+
+
 # ---------------------------------------------------------------------- add-printer flows
 
 def _octo_install(tmp_path):
