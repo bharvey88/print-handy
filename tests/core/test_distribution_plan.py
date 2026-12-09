@@ -5,6 +5,7 @@ pin the pure planning rules only. They are not evidence for an issue
 acceptance criterion, which needs the intake and start path of later
 slices. All offline; the fit verdicts are injected, never computed.
 """
+import itertools
 import random
 
 import pytest
@@ -154,6 +155,56 @@ def test_plates_that_only_one_printer_can_take_stay_on_that_printer():
     assert result["sequential"]["printer_ids"] == ["big"]
 
 
+def test_a_flexible_plate_moves_aside_for_a_plate_only_one_printer_can_take():
+    # Longest first puts plate1 on a (ties go to the lower id); plate2 then fits only a.
+    plates = [plate(1, seconds=5000), plate(2, seconds=100)]
+    table = {("plate1", "a"): True, ("plate1", "b"): True,
+             ("plate2", "a"): True, ("plate2", "b"): "plate2 overhangs b"}
+    printers = [printer("a"), printer("b")]
+    result = plan(plates, printers, fit=table)
+    assert result["offered"] is True and result["reason"] == ""
+    assert where(result) == {"plate1": "b", "plate2": "a"}
+    assert dp.validate_distribution_plan(result, plates, printers, table) == []
+
+
+def test_the_wider_search_does_not_depend_on_input_order():
+    # Greedy puts plate1 on a and every other plate fits only a; b and c
+    # balance the same for plate1, so the lower id wins whatever the order.
+    plates = [plate(1, seconds=9000), plate(2, seconds=100), plate(3, seconds=50)]
+    printers = [printer("a"), printer("c"), printer("b")]
+    table = {(p["id"], q["id"]): p["id"] == "plate1" or q["id"] == "a" or "too large"
+             for p in plates for q in printers}
+    expected = plan(plates, printers, fit=table)
+    assert where(expected) == {"plate1": "b", "plate2": "a", "plate3": "a"}
+    rng = random.Random(7)
+    for _ in range(10):
+        shuffled_plates, shuffled_printers = plates[:], printers[:]
+        rng.shuffle(shuffled_plates)
+        rng.shuffle(shuffled_printers)
+        assert plan(shuffled_plates, shuffled_printers, fit=table) == expected
+
+
+@pytest.mark.parametrize("limit", [dp.SPREAD_SEARCH_LIMIT, 0])
+def test_offered_exactly_when_some_complete_assignment_uses_two_printers(monkeypatch, limit):
+    # A limit of 0 forces the one-move fallback the bound falls back to.
+    monkeypatch.setattr(dp, "SPREAD_SEARCH_LIMIT", limit)
+    rng = random.Random(2065)
+    for _ in range(600):
+        plates = [plate(n, seconds=rng.choice([0, 60, 600, 3600])) for n in range(1, rng.randint(1, 5) + 1)]
+        printers = [printer(f"pr{n}", busy=rng.random() < 0.15) for n in rng.sample(range(6), rng.randint(0, 4))]
+        weight = rng.choice([0.2, 0.5, 0.8])
+        table = {(p["id"], q["id"]): rng.random() < weight or "too large" for p in plates for q in printers}
+        result = plan(plates, printers, fit=table)
+        options = [[q["id"] for q in printers if not q["busy"] and table[p["id"], q["id"]] is True]
+                   for p in plates]
+        possible = any(len(set(choice)) >= 2 for choice in itertools.product(*options))
+        assert result["offered"] is possible, (table, [q["id"] for q in printers if q["busy"]])
+        assert dp.validate_distribution_plan(result, plates, printers, table) == []
+        if possible:
+            assert sorted(where(result)) == sorted(p["id"] for p in plates)
+            assert len(set(where(result).values())) >= 2
+
+
 def test_missing_fit_proof_fails_closed():
     result = plan([plate(1), plate(2)], [printer("a"), printer("b")], fit={("plate1", "a"): True})
     assert result["offered"] is False
@@ -167,7 +218,8 @@ def test_footprint_fit_fails_closed_without_sizes():
     assert dp.footprint_fit(plate(1), {"id": "a", "name": "Left"}) == "Left reports no bed size"
 
 
-@pytest.mark.parametrize("bed", [None, [], [220], [0, 220], ["wide", 220]])
+@pytest.mark.parametrize("bed", [None, [], [220], [0, 220], ["wide", 220], [float("inf"), 220],
+                                 [220, float("nan")], [-220, -220]])
 def test_forming_bed_is_unknown_when_an_available_printer_has_no_usable_bed(bed):
     known, unknown = printer("a", bed=(220, 220)), printer("b")
     unknown["bed_mm"] = bed
@@ -176,6 +228,29 @@ def test_forming_bed_is_unknown_when_an_available_printer_has_no_usable_bed(bed)
     # A printer that cannot take a plate does not hide the others' common bed.
     unknown["busy"] = True
     assert dp.plate_forming_bed([known, unknown]) == [220.0, 220.0]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1, "wide", None])
+def test_footprint_fit_fails_closed_on_sizes_that_are_not_finite_positive_numbers(bad):
+    assert dp.footprint_fit(plate(1, need=(bad, 200)), printer("a")) == (
+        "plate1 has no recorded footprint, so its fit cannot be checked")
+    assert dp.footprint_fit(plate(1), printer("a", name="Left", bed=(bad, 270))) == "Left reports no bed size"
+
+
+def test_plates_without_a_finite_scale_are_not_distributed():
+    nan = float("nan")
+    for scale in (nan, float("inf")):
+        result = plan([plate(1, scale=scale), plate(2, scale=scale)], [printer("a"), printer("b")])
+        assert result["offered"] is False and result["assignments"] == []
+        assert result["reason"] == "The plates do not record a usable scale, so they are not one full-size split."
+
+
+def test_an_estimate_that_is_not_a_finite_number_counts_as_no_estimate():
+    printers = [printer("a"), printer("b")]
+    for bad in (float("nan"), float("inf")):
+        plates = [plate(1, seconds=bad), plate(2, seconds=600), plate(3, seconds=500)]
+        unknown = [plate(1, seconds=None), plate(2, seconds=600), plate(3, seconds=500)]
+        assert where(plan(plates, printers)) == where(plan(unknown, printers))
 
 
 def test_plates_at_different_scales_are_not_distributed():
