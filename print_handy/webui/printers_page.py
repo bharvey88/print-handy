@@ -198,13 +198,16 @@ def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_T
             last_job = live.get("last_job") or ""
             active = state in ("printing", "paused", "error")
             # The readable name shows; the printer's own file name stays on hover (#2039).
-            job = print_name.resolve(None, filename) if filename else None
+            # last_job is a record's title, so it resolves as one: a path or a generated
+            # file name is cleaned, and a title such as "A/B bracket" keeps its slash.
+            if filename and (active or not last_job):
+                job = print_name.resolve(None, filename)
+            else:
+                job = print_name.resolve(last_job) if last_job else None
             on_hover = f' title="{esc(job.original)}"' if job else ""
             if filename and active:
                 status_line += f'<p class="muted"{on_hover}>Current job: {esc(job.label)}</p>'
-            elif last_job:
-                status_line += f'<p class="muted">Last job: {esc(last_job)}</p>'
-            elif filename:
+            elif job:
                 status_line += f'<p class="muted"{on_hover}>Last job: {esc(job.label)}</p>'
             elif state == "unavailable" and live.get("detail"):
                 status_line += f'<p class="muted">{esc(live["detail"])}</p>'

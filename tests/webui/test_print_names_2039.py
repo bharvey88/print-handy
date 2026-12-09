@@ -120,3 +120,20 @@ def test_web_ui_pages_show_readable_names_and_keep_the_file_on_hover():
         assert SHA not in visible_text(page)
     # The live status API still carries the exact printer file name.
     assert json.loads(api_body)["status"]["filename"] == LIVE_FILE
+
+
+def test_printers_page_resolves_an_idle_printers_last_job():
+    from print_handy.webui import printers_page
+
+    roster = [{"id": "workshop-ad5x", "name": "Workshop", "model": "flashforge.ad5x"}]
+    for last_job in (LIVE_FILE, f"/srv/gcodes/job-3/{LIVE_FILE}"):
+        page = printers_page.render(
+            roster, form_token="t",
+            live_by_id={"workshop-ad5x": {"state": "idle", "last_job": last_job}})
+        assert f'<p class="muted" title="{LIVE_FILE}">Last job: Bag-Clip · Plate 1</p>' in page
+        assert SHA not in visible_text(page) and "/srv/gcodes" not in page
+    # A record title with a slash is a title, not a path: it stays whole.
+    page = printers_page.render(
+        roster, form_token="t",
+        live_by_id={"workshop-ad5x": {"state": "idle", "last_job": "A/B bracket <v2>"}})
+    assert "Last job: A/B bracket &lt;v2&gt;</p>" in page
