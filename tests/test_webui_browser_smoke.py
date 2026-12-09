@@ -368,6 +368,18 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
             '.config-tabs a[data-section="camera"]').get_attribute("aria-current"), "page")
         self.assertEqual(self.page.locator("#field-search").count(), 1)
 
+    def test_restart_setup_follows_the_selected_settings_tab(self):
+        self.login()
+        self.page.goto(self.base + "/config?section=printers")
+        restart = self.page.get_by_role("button", name="Restart setup")
+        self.assertTrue(restart.is_visible())
+        self.page.locator('.config-tabs a[data-section="camera"]').click()
+        self.assertFalse(restart.is_visible())
+        self.page.locator('.config-tabs a[data-section="printers"]').click()
+        self.assertTrue(restart.is_visible())
+        self.page.goto(self.base + "/config?section=camera")
+        self.assertFalse(restart.is_visible())
+
     def _is_expected_refusal(self, url):
         return self._expected_settings_refusal and url == self.base + "/config/field"
 
