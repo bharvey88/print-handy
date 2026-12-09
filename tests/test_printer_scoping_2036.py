@@ -11,6 +11,7 @@ Offline only: Moonraker, Spoolman and chat are fakes; no printer is contacted.
 import asyncio
 import copy
 import json
+import threading
 import time
 from types import SimpleNamespace
 from unittest import mock
@@ -214,6 +215,42 @@ def test_each_printers_bot_cancel_stays_the_bots(printers_on, tmp_path, monkeypa
         assert klipper_report.cancelled_by_bot() is True, pid
     as_listener(OFFICE)  # cancelled at its own screen: the bot's cancels of the others are not its
     assert klipper_report.cancelled_by_bot() is False
+
+
+def _held_after_first_read(path, first_read, second_read):
+    """``path`` whose first read waits (up to 1 s) for a second reader before returning."""
+    class HeldPath(type(path)):
+        calls = 0
+
+        def read_text(self, *args, **kwargs):
+            try:
+                return super().read_text(*args, **kwargs)
+            finally:  # a missing file is a read too
+                HeldPath.calls += 1
+                if HeldPath.calls == 1:
+                    first_read.set()
+                    second_read.wait(1.0)  # unlocked, the second writer reads the same old file here
+                else:
+                    second_read.set()
+
+    return HeldPath(path)
+
+
+def test_two_printers_cancelled_at_once_both_keep_their_marker(fleet, tmp_path, monkeypatch, as_listener):
+    # The garage and workshop cancels race on the shared marker: the garage's read is held until
+    # the workshop's runs. Both times must survive, or one printer reads as a screen cancel.
+    first_read, second_read = threading.Event(), threading.Event()
+    monkeypatch.setattr(klipper_report, "BOT_CANCEL",
+                        _held_after_first_read(tmp_path / "bot_cancel.json", first_read, second_read))
+    garage = threading.Thread(target=klipper_report.mark_bot_cancel, kwargs={"printer_id": GARAGE})
+    garage.start()
+    assert first_read.wait(5)
+    klipper_report.mark_bot_cancel(printer_id=WORKSHOP)
+    garage.join(5)
+    for pid in (GARAGE, WORKSHOP):  # a lost entry, or a marker torn by two writes, reads False
+        as_listener(pid)
+        assert klipper_report.cancelled_by_bot() is True, pid
+    assert set(json.loads((tmp_path / "bot_cancel.json").read_text())["printers"]) == {GARAGE, WORKSHOP}
 
 
 def test_control_locks_never_block_across_printers(fleet, tmp_path):
