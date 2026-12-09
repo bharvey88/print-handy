@@ -325,6 +325,89 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         for marker in ("Can I slice this?", "Confirm before slicing", "Slice summary"):
             self.assertIn(marker, text)
 
+    def _chat_view_metrics(self):
+        return self.page.evaluate("""() => {
+            const rows = document.querySelectorAll('#live-region .chat-log > li');
+            const last = rows[rows.length - 1];
+            const composer = document.querySelector('form.chat-composer');
+            const input = document.getElementById('c-text');
+            const send = composer.querySelector('button[type=submit]');
+            const onTop = el => {
+                const r = el.getBoundingClientRect();
+                return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+            };
+            const box = composer.getBoundingClientRect();
+            const row = last.getBoundingClientRect();
+            return {lastText: last.innerText, lastTop: row.top, lastBottom: row.bottom,
+                    composerTop: box.top, composerBottom: box.bottom, height: innerHeight,
+                    inputOnTop: onTop(input), sendOnTop: onTop(send),
+                    docWidth: document.documentElement.scrollWidth};
+        }""")
+
+    def _assert_newest_and_composer_in_view(self, metrics, newest, where):
+        self.assertIn(newest, metrics["lastText"], where)
+        self.assertGreaterEqual(metrics["composerTop"], 0, f"composer above the viewport {where}")
+        self.assertLessEqual(metrics["composerBottom"], metrics["height"] + 1,
+                             f"composer below the viewport {where}")
+        self.assertTrue(metrics["inputOnTop"], f"message box covered {where}")
+        self.assertTrue(metrics["sendOnTop"], f"Send covered {where}")
+        self.assertGreaterEqual(metrics["lastTop"], 0, f"newest message above the viewport {where}")
+        self.assertLessEqual(metrics["lastBottom"], metrics["composerTop"] + 1,
+                             f"newest message below or under the composer {where}")
+
+    def test_long_chat_keeps_newest_message_and_composer_in_view(self):
+        """#1771: with a 50-message transcript at 375, 768 and 1440 the composer
+        sits in the first viewport, the newest message is in view after load
+        and after a reply, and nothing scrolls sideways."""
+        import asyncio
+        from unittest import mock
+
+        from print_handy.bot.web import CHAT_ID
+        from print_handy.webui import server as web_server
+        from tests.webui_layout_audit import VIEWPORTS
+
+        self.login()
+        service = web_server.chat_service_for(self.httpd)
+        for number in range(1, 51):
+            kind = "operator" if number % 2 else "message"
+            service._append({"kind": kind, "content": f"Seeded message {number}"})
+        release = threading.Event()
+
+        async def reply_when_released(event):
+            # A turn often posts more than one message, so the reply can
+            # outgrow the space the working row left above the composer.
+            await asyncio.to_thread(release.wait, 30)
+            await service.adapter.send(CHAT_ID, "Checking the model.\n\nIt fits the bed.")
+            await service.adapter.send(CHAT_ID, "Slice summary: 3 plates, 2h 14m.\n\nPLA, 41 g.")
+            await service.adapter.send(CHAT_ID, f"Reply to {event.text}")
+
+        process = mock.patch.object(service.core, "process", reply_when_released)
+        process.start()
+        self.addCleanup(process.stop)
+        self.addCleanup(release.set)
+        newest = "Seeded message 50"
+        for width, height, label in VIEWPORTS:
+            with self.subTest(viewport=label):
+                self.page.set_viewport_size({"width": width, "height": height})
+                self.page.goto(self.base + "/chat", wait_until="load")
+                metrics = self._chat_view_metrics()
+                self._assert_newest_and_composer_in_view(metrics, newest, f"after load at {width}px")
+                self.assertLessEqual(metrics["docWidth"], width + 2, f"horizontal scroll at {width}px")
+
+                # The reply is held until the page is back from the post, so
+                # it arrives through the page's poll, not in the next render.
+                release.clear()
+                self.page.fill("#c-text", f"question at {width}")
+                with self.page.expect_navigation(wait_until="load"):
+                    self.page.locator("form.chat-composer button[type=submit]").click()
+                release.set()
+                newest = f"Reply to question at {width}"
+                self.page.locator("#live-region .chat-log > li:last-child",
+                                  has_text=newest).wait_for(timeout=15000)
+                metrics = self._chat_view_metrics()
+                self._assert_newest_and_composer_in_view(metrics, newest, f"after a reply at {width}px")
+                self.assertLessEqual(metrics["docWidth"], width + 2, f"horizontal scroll at {width}px")
+
     def test_login_page_renders_with_a_token_form(self):
         self.page.goto(self.base + "/login")
         self.assertEqual(self.page.title() != "", True)
