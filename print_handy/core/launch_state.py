@@ -345,11 +345,15 @@ def acquire(printer, *, job_json=None, gcode_sha256=None, remote=None, observed_
                 raise SystemExit(f"REFUSED: another launch on this printer is in progress ({_describe(row)}). "
                                  "Nothing uploaded or started.")
             else:
-                # A non-default printer's lease is only reachable with --printer.
-                named = "" if printer in (None, settings.default_printer_id()) else f"--printer {printer} "
+                # A non-default printer's lease is only reachable with --printer, so both commands name it.
+                command = "python3 -m print_handy.core.model_job reconcile-launch"
+                if printer in (None, settings.default_printer_id()):
+                    commands = f"`{command} --started` or `--not-started`"
+                else:
+                    commands = (f"`{command} --printer {printer} --started` or "
+                                f"`{command} --printer {printer} --not-started`")
                 raise SystemExit(f"REFUSED: an earlier start on this printer is uncertain ({_describe(row)}). "
-                                 "Check the printer, then run `python3 -m print_handy.core.model_job reconcile-launch "
-                                 f"{named}--started` or `--not-started`. It is never resubmitted automatically. "
+                                 f"Check the printer, then run {commands}. It is never resubmitted automatically. "
                                  "Nothing uploaded or started.")
             con.execute("DELETE FROM leases WHERE printer=?", (printer,))
         token = uuid.uuid4().hex

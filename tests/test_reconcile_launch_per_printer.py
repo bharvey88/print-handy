@@ -150,6 +150,14 @@ def test_settling_a_removed_printers_launch_that_is_still_running_is_refused(fle
         running.release()
 
 
-def test_an_uncertain_start_refusal_names_the_printer_to_reconcile(fleet):
-    with pytest.raises(SystemExit, match=f"reconcile-launch --printer {OTHER} --started"):
+def test_an_uncertain_start_refusal_names_the_printer_in_both_commands(fleet):
+    command = "python3 -m print_handy.core.model_job reconcile-launch"
+    with pytest.raises(SystemExit) as refused:
         launch_state.acquire(OTHER, remote="garage_hook_v2.gcode.3mf")
+    assert (f"run `{command} --printer {OTHER} --started` or `{command} --printer {OTHER} --not-started`. "
+            in str(refused.value)), refused.value
+    # The default printer is what the command acts on without --printer.
+    hold_uncertain(DEFAULT, "front_part.gcode")
+    with pytest.raises(SystemExit) as refused:
+        launch_state.acquire(DEFAULT, remote="front_part_v2.gcode")
+    assert f"run `{command} --started` or `--not-started`. " in str(refused.value), refused.value
