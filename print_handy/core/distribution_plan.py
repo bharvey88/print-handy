@@ -90,13 +90,22 @@ def plate_forming_bed(printers: list[Mapping]) -> list[float] | None:
 
     The largest rectangle every available printer's bed holds, without
     turning: the smallest width and the smallest depth among them. None when
-    no available printer reports a bed.
+    no printer is available, or when any available printer reports no usable
+    bed: a size formed from the others is not known to fit that printer.
     """
     beds = [p.get("bed_mm") for p in printers if not availability_reasons(p)]
-    beds = [b for b in beds if isinstance(b, (list, tuple)) and len(b) >= 2]
-    if not beds:
+    if not beds or not all(_usable_bed(b) for b in beds):
         return None
     return [min(float(b[0]) for b in beds), min(float(b[1]) for b in beds)]
+
+
+def _usable_bed(bed) -> bool:
+    if not (isinstance(bed, (list, tuple)) and len(bed) >= 2):
+        return False
+    try:
+        return float(bed[0]) > 0 and float(bed[1]) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def footprint_fit(plate: Mapping, printer: Mapping) -> bool | str:
@@ -108,7 +117,7 @@ def footprint_fit(plate: Mapping, printer: Mapping) -> bool | str:
     need, bed = plate.get("required_bed_mm"), printer.get("bed_mm")
     if not (isinstance(need, (list, tuple)) and len(need) >= 2):
         return f"{plate.get('id')} has no recorded footprint, so its fit cannot be checked"
-    if not (isinstance(bed, (list, tuple)) and len(bed) >= 2):
+    if not _usable_bed(bed):
         return f"{_label(printer)} reports no bed size"
     if float(need[0]) <= float(bed[0]) and float(need[1]) <= float(bed[1]):
         return True

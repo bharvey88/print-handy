@@ -167,6 +167,17 @@ def test_footprint_fit_fails_closed_without_sizes():
     assert dp.footprint_fit(plate(1), {"id": "a", "name": "Left"}) == "Left reports no bed size"
 
 
+@pytest.mark.parametrize("bed", [None, [], [220], [0, 220], ["wide", 220]])
+def test_forming_bed_is_unknown_when_an_available_printer_has_no_usable_bed(bed):
+    known, unknown = printer("a", bed=(220, 220)), printer("b")
+    unknown["bed_mm"] = bed
+    assert dp.plate_forming_bed([known, unknown]) is None
+    assert plan([plate(1), plate(2)], [known, unknown])["plate_forming"]["bed_mm"] is None
+    # A printer that cannot take a plate does not hide the others' common bed.
+    unknown["busy"] = True
+    assert dp.plate_forming_bed([known, unknown]) == [220.0, 220.0]
+
+
 def test_plates_at_different_scales_are_not_distributed():
     result = plan([plate(1), plate(2, scale=90.0)], [printer("a"), printer("b")])
     assert result["offered"] is False and result["assignments"] == []
