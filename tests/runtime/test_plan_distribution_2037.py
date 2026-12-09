@@ -248,6 +248,78 @@ def test_the_record_survives_a_plate_completion_and_a_restart(world, monkeypatch
     assert "- plate3, Lid (slot 1): parts d at 100%, PLA white. Goes to U1 A" in out and "Plate planned" in out
 
 
+def test_a_plate_that_completes_while_the_proposal_is_made_is_never_assigned(world, monkeypatch, capsys):
+    world.roster("u1-a", "u1-b")
+    _split_plan(world.tmp, "u1-a")
+    made = plan_distribution.propose
+
+    def propose_then_complete(plan, read=None):
+        # The printers were read and the proposal built; plate 1 finishes before --record takes the lock.
+        fresh = made(plan, read)
+        print_records.update_multipart_plan({
+            "multipart_plan_id": PLAN_ID, "part_id": "plate1", "success": True,
+            "gcode_file": "full_size_split_1.gcode", "started_at": "2026-12-08T10:00:00Z",
+            "completed_at": "2026-12-08T11:30:00Z"})
+        return fresh
+
+    monkeypatch.setattr(plan_distribution, "propose", propose_then_complete)
+    with pytest.raises(SystemExit) as refused:
+        _run(monkeypatch, capsys, "--record")
+    assert str(refused.value) == (
+        f"REFUSED: plan {PLAN_ID} changed while the proposal was made: plate1 is no longer left to print; "
+        "ask for a fresh proposal. Nothing recorded, sliced, uploaded or started.")
+    plan = _plan()
+    assert plan["parts"][0]["status"] == "completed"
+    assert "distribution" not in plan
+    assert not any(plan_distribution.ASSIGNMENT_KEY in p for p in plan["parts"])
+
+
+NAN, INF = float("nan"), float("inf")
+NO_SOURCE_HEIGHT = ("plate1 was laid out on u1-a, whose print height is not known, "
+                    "so its fit on another printer cannot be checked")
+NO_SOURCE_BED = ("plate1 was laid out on u1-a, whose bed size is not known, "
+                 "so its fit on another printer cannot be checked")
+
+
+@pytest.mark.parametrize("printer_id, field, value, reason", [
+    ("u1-b", "max_print_height_mm", NAN, "U1 B reports no print height"),
+    ("u1-b", "max_print_height_mm", INF, "U1 B reports no print height"),
+    ("u1-b", "max_print_height_mm", -5, "U1 B reports no print height"),
+    ("u1-b", "bed_mm", [NAN, 270], "U1 B reports no bed size"),
+    ("u1-b", "bed_mm", [INF, INF], "U1 B reports no bed size"),
+    ("u1-b", "bed_mm", ["wide", 270], "U1 B reports no bed size"),
+    ("u1-a", "max_print_height_mm", NAN, NO_SOURCE_HEIGHT),
+    ("u1-a", "max_print_height_mm", INF, NO_SOURCE_HEIGHT),
+    ("u1-a", "bed_mm", [NAN, 270], NO_SOURCE_BED),
+    ("u1-a", "bed_mm", [270, INF], NO_SOURCE_BED),
+])
+def test_a_size_that_is_not_a_finite_number_proves_no_fit(world, monkeypatch, capsys, printer_id, field, value,
+                                                          reason):
+    world.roster("u1-a", "u1-b")
+    world.records[printer_id][field] = value
+    _split_plan(world.tmp, "u1-a")
+    proposal = json.loads(_run(monkeypatch, capsys, "--json"))["distribution"]["proposal"]
+    cell = next(c for c in proposal["compatibility"] if (c["plate_id"], c["printer_id"]) == ("plate1", "u1-b"))
+    assert cell["ok"] is False and cell["reason"] == reason
+    assert proposal["offered"] is False and proposal["assignments"] == []
+
+
+def test_a_nozzle_or_scale_that_is_not_a_finite_number_is_not_used(world, monkeypatch, capsys):
+    world.roster("u1-a", "u1-b")
+    world.records["u1-b"]["nozzle"]["diameter_mm"] = NAN
+    job_path = _split_plan(world.tmp, "u1-a")
+    out = json.loads(_run(monkeypatch, capsys, "--json"))["distribution"]
+    assert {p["id"]: p["profile"] for p in out["printers"]} == {
+        "u1-a": "snapmaker_u1 0.4 mm nozzle", "u1-b": "snapmaker_u1"}
+    job = json.loads(job_path.read_text())
+    job["scale"] = INF
+    job_path.write_text(json.dumps(job))
+    with pytest.raises(SystemExit) as refused:
+        _run(monkeypatch, capsys)
+    assert str(refused.value) == ("REFUSED: the scale of plate1 is not a finite number above zero. "
+                                  "Nothing recorded, sliced, uploaded or started.")
+
+
 def test_recorded_without_a_record_and_a_non_split_plan_are_refused_or_not_offered(world, monkeypatch, capsys):
     world.roster("u1-a", "u1-b")
     _split_plan(world.tmp, "u1-a", full_size=False)

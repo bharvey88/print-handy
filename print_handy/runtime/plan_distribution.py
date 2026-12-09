@@ -22,6 +22,7 @@ bed is never assumed to fit.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.error import URLError
@@ -73,13 +74,15 @@ def printer_snapshots(read: Callable[[str], Mapping[str, Any]] | None = None) ->
             state, missing = {}, f"has no readable hardware record ({_one_line(exc)})"
         else:
             missing = ""
+        # A size that is missing, not a number, NaN, infinite or not above zero is left out, so the
+        # printer reports no bed or height and nothing is proved to fit it or from it.
         bed, height = state.get("bed_mm"), state.get("max_print_height_mm")
-        if isinstance(bed, (list, tuple)) and len(bed) >= 2:
+        if isinstance(bed, (list, tuple)) and len(bed) >= 2 and _size(bed[0]) and _size(bed[1]):
             snap["bed_mm"] = [float(bed[0]), float(bed[1])]
-        if _number(height):
+        if _size(height):
             snap["max_print_height_mm"] = float(height)
         nozzle = (state.get("nozzle") or {}).get("diameter_mm") if isinstance(state.get("nozzle"), dict) else None
-        snap["profile"] = adapter.model.templates + (f" {float(nozzle):g} mm nozzle" if _number(nozzle) else "")
+        snap["profile"] = adapter.model.templates + (f" {float(nozzle):g} mm nozzle" if _size(nozzle) else "")
         snap["loaded"] = _loaded(state)
         snap["can_receive"] = adapter.connection != "offline" and delivery.PRINTER in delivery.methods(view)
         snap["split_capable"] = _split_capable(adapter)
@@ -124,6 +127,8 @@ def plan_plates(plan: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str]:
             scale = float(split.get("scale", job.get("scale", 1.0)))
         except (TypeError, ValueError) as exc:
             raise DistributionError(f"the scale of {pid} is not a number") from exc
+        if not _size(scale):
+            raise DistributionError(f"the scale of {pid} is not a finite number above zero")
         selection = _selection(job)
         seconds = part.get("plate_estimate_seconds", part.get("estimated_part_seconds"))
         plates.append({"id": pid, "label": part.get("label") or pid, "part_keys": [str(k) for k in keys],
@@ -136,15 +141,24 @@ def plan_plates(plan: Mapping[str, Any]) -> tuple[list[dict[str, Any]], str]:
 
 
 def fits(plate: Mapping[str, Any], printer: Mapping[str, Any]) -> bool | str:
-    """True when the printer's bed and height hold the bed the plate was laid out on."""
+    """True when the printer's bed and height hold the bed the plate was laid out on.
+
+    Every size must be a finite number above zero, on the source and on the
+    destination, before anything is compared: a NaN compares false both
+    ways and would otherwise read as a fit. A missing or unusable size fails
+    closed.
+    """
     if not plate.get("required_bed_mm"):
         return (f"{plate.get('id')} was laid out on {plate.get('source_printer_id')}, whose bed size is not "
+                "known, so its fit on another printer cannot be checked")
+    if not _size(plate.get("required_height_mm")):
+        return (f"{plate.get('id')} was laid out on {plate.get('source_printer_id')}, whose print height is not "
                 "known, so its fit on another printer cannot be checked")
     verdict = distribution_plan.footprint_fit(plate, printer)
     if verdict is not True:
         return verdict
     need, have = plate.get("required_height_mm"), printer.get("max_print_height_mm")
-    if not _number(need) or not _number(have):
+    if not _size(have):
         return f"{printer.get('name') or printer.get('id')} reports no print height"
     if float(need) > float(have):
         return (f"{plate.get('id')} needs {float(need):g} mm of height; "
@@ -161,7 +175,7 @@ def propose(plan: Mapping[str, Any], read: Callable[[str], Mapping[str, Any]] | 
         source = by_id.get(plate["source_printer_id"]) or {}
         if source.get("bed_mm"):
             plate["required_bed_mm"] = list(source["bed_mm"])
-        if _number(source.get("max_print_height_mm")):
+        if _size(source.get("max_print_height_mm")):
             plate["required_height_mm"] = source["max_print_height_mm"]
     try:
         proposal = distribution_plan.plan_distribution(plates, snapshots, fit=fits, source_kind=kind)
@@ -178,12 +192,23 @@ def record(plan_id: str, fresh: Mapping[str, Any]) -> dict[str, Any]:
     Each assigned plate gets its own pending assignment, and the plan gets a
     ``distribution`` block holding the proposal and the plates it was made
     for. A newer proposal replaces the old one whole. Nothing is approved.
+
+    The proposal was built before the lock was taken, so a plate can have
+    completed since. Under the lock the plates it was made for must still be
+    exactly the plan's remaining plates, or nothing is written and the
+    operator is asked for a fresh proposal. It is not rebuilt here: that
+    needs a fresh read of every printer, and printers are not read while the
+    plan is locked.
     """
     path = _plan_path(plan_id)
     proposal = fresh["proposal"]
     rows = {a["plate_id"]: a for a in proposal.get("assignments") or ()}
     with state_file.locked(path, raise_on_timeout=True):
         plan = print_next.load_plan(plan_id)
+        proposed = {str(p.get("id")) for p in fresh["plates"]}
+        left = {str(part.get("id")) for part, _done in print_next.remaining_parts(plan)}
+        if proposed != left:
+            raise DistributionError(_changed(plan_id, proposed, left))
         for part in plan.get("parts") or []:
             if not isinstance(part, dict):
                 continue
@@ -290,6 +315,15 @@ def describe(plan: Mapping[str, Any], block: Mapping[str, Any], problems: list[s
     return "\n".join(lines)
 
 
+def _changed(plan_id: str, proposed: set[str], left: set[str]) -> str:
+    news = []
+    for ids, state in ((proposed - left, "no longer left to print"), (left - proposed, "now left to print")):
+        if ids:
+            names = sorted(ids)
+            news.append(f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} {state}")
+    return f"plan {plan_id} changed while the proposal was made: {' and '.join(news)}; ask for a fresh proposal"
+
+
 def _plate_name(plate_id: str, plate: Mapping[str, Any]) -> str:
     label = plate.get("label")
     return f"{plate_id}, {label}" if label and label != plate_id else plate_id
@@ -339,8 +373,10 @@ def _split_capable(adapter) -> bool:
     return not generic or jobs_slice._u1_split_color_supported(adapter, {}, {"mode": "single_color"})
 
 
-def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _size(value: Any) -> bool:
+    """A real number that is finite and above zero; NaN and infinity are not sizes."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value > 0)
 
 
 def _one_line(exc: BaseException) -> str:
