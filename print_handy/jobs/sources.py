@@ -39,7 +39,12 @@ def download(url, target, headers=None):
     h={"User-Agent":UA}; h.update(headers or {})
     req=urllib.request.Request(url, headers=h)
     from ..core.intake_resources import save_download
-    with urllib.request.build_opener(_DropAuthOnHostChange).open(req, timeout=90) as r:
+    # Every hop dials only an address its own check found public (_PublicDialConnection).
+    # No environment proxy: a proxy would resolve the name itself, outside that check.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _DropAuthOnHostChange,
+        _PublicDialHTTPHandler, _PublicDialHTTPSHandler)
+    with opener.open(req, timeout=90) as r:
         save_download(r, target)
     if target.stat().st_size == 0: raise RuntimeError("downloaded an empty file")
 
@@ -1525,6 +1530,11 @@ def _validated_public_ips(url):
     if not host:
         raise DirectLinkError(
             "That link has no host name, so it cannot be fetched. Nothing was downloaded.")
+    return _public_host_ips(host)
+
+
+def _public_host_ips(host):
+    """Every address ``host`` resolves to, or raise DirectLinkError if any is not public."""
     if host.lower() == "localhost":
         _refuse_non_public(host)
     try:
@@ -1585,6 +1595,50 @@ class _PinnedHTTPConnection(_PinnedConnection, http.client.HTTPConnection):
 
 class _PinnedHTTPSConnection(_PinnedConnection, http.client.HTTPSConnection):
     pass
+
+
+class _PublicDialConnection:
+    """Look up, check and dial the host in one step, for every connection.
+
+    Model site downloads follow redirects inside urllib, so no single
+    address can be pinned up front (see _PinnedConnection for direct
+    links). Instead each connection resolves its own host once, refuses
+    it unless every address is public (_public_host_ips), and dials one of
+    exactly those addresses: DNS is never consulted again between the
+    check and the connection. The Host header, TLS server name and
+    certificate check still use the host name."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = self._dial_public
+
+    def _dial_public(self, address, timeout, source_address):
+        host, port = address
+        last_error = None
+        for ip in _public_host_ips(host):
+            try:
+                return socket.create_connection((str(ip), port), timeout, source_address)
+            except OSError as exc:
+                last_error = exc
+        raise last_error
+
+
+class _PublicDialHTTPConnection(_PublicDialConnection, http.client.HTTPConnection):
+    pass
+
+
+class _PublicDialHTTPSConnection(_PublicDialConnection, http.client.HTTPSConnection):
+    pass
+
+
+class _PublicDialHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicDialHTTPConnection, req)
+
+
+class _PublicDialHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicDialHTTPSConnection, req, context=self._context)
 
 
 class _PinnedHTTPHandler(urllib.request.HTTPHandler):

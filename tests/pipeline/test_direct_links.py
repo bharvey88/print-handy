@@ -6,7 +6,9 @@ its destination checks are the code under test, never the network.
 """
 import asyncio
 import io
+import ipaddress
 import json
+import socket
 import urllib.error
 import urllib.request
 import urllib.response
@@ -346,7 +348,17 @@ def thingiverse_file(monkeypatch, tmp_path, url):
             {"id": 101, "name": "benchy.stl", "download_url": url})
 
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254"])
+def ipv4(*octets):
+    """A dotted IPv4 address built from its octets, so the file names no private address."""
+    return ".".join(str(octet) for octet in octets)
+
+
+PRIVATE_LAN = ipv4(10, 0, 0, 5)
+HOME_LAN = ipv4(192, 168, 0, 9)
+CLOUD_METADATA = ipv4(169, 254, 169, 254)
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", PRIVATE_LAN, CLOUD_METADATA])
 def test_site_download_to_non_public_address_refused(monkeypatch, tmp_path, address):
     # The file URL comes from the site's API answer: it gets the direct-link check.
     monkeypatch.setattr(jobs_sources, "_resolve_host_ips", lambda host: {address})
@@ -363,7 +375,7 @@ def test_site_download_redirect_to_non_public_address_refused(monkeypatch, tmp_p
     start = SITE_FILE_URL if site_file is printables_file else THING_FILE_URL
     inside = "http://intranet.example/benchy.stl"
     monkeypatch.setattr(jobs_sources, "_resolve_host_ips",
-                        lambda host: {"192.168.0.9"} if host == "intranet.example" else set(PUBLIC))
+                        lambda host: {HOME_LAN} if host == "intranet.example" else set(PUBLIC))
     opened = site_transport(monkeypatch, {
         start: (302, {"Location": inside}, b""),
         inside: (200, {}, STL)})
@@ -390,6 +402,100 @@ def test_site_download_public_redirect_still_downloads(public_dns, monkeypatch, 
     assert dest.read_bytes() == STL
     # The token still stays with the site and is not sent to the storage host.
     assert opened == [(THING_FILE_URL, "Bearer test-token"), (storage, None)]
+
+
+REBOUND_HOST = "files.rebind.example"
+
+
+def rebinding_network(monkeypatch, pages):
+    """Fake DNS and sockets where REBOUND_HOST turns private after its first lookup.
+
+    The first lookup of REBOUND_HOST answers a public address and every later
+    one a private address (DNS rebinding); other names stay public. Each dial
+    resolves the address it is handed, as socket.create_connection does, records
+    the address it reached, and answers plain HTTP from ``pages`` (url -> (status,
+    headers, body)). Returns the list of addresses reached."""
+    lookups = {}
+    reached = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        try:
+            ip = str(ipaddress.ip_address(host))
+        except ValueError:
+            lookups[host] = lookups.get(host, 0) + 1
+            rebound = host == REBOUND_HOST and lookups[host] > 1
+            ip = PRIVATE_LAN if rebound else next(iter(PUBLIC))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    class Sock:
+        def __init__(self):
+            self.sent = b""
+
+        def sendall(self, data):
+            self.sent += data
+
+        def makefile(self, mode):
+            head = self.sent.decode("latin-1").split("\r\n")
+            host = next(line.split(":", 1)[1].strip() for line in head
+                        if line.lower().startswith("host:"))
+            status, headers, body = pages[f"http://{host}{head[0].split()[1]}"]
+            lines = [f"HTTP/1.1 {status} answer", f"Content-Length: {len(body)}"]
+            lines += [f"{key}: {value}" for key, value in headers.items()]
+            return io.BytesIO("\r\n".join(lines).encode() + b"\r\n\r\n" + body)
+
+        def setsockopt(self, *args):
+            pass
+
+        def close(self):
+            pass
+
+    def create_connection(address, *args, **kwargs):
+        reached.append(socket.getaddrinfo(address[0], address[1])[0][4][0])
+        return Sock()
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    return reached
+
+
+def test_site_download_refuses_a_host_that_rebinds_to_private(monkeypatch, tmp_path):
+    # Public when checked, private when urllib would look it up again to connect.
+    url = f"http://{REBOUND_HOST}/media/benchy.stl"
+    reached = rebinding_network(monkeypatch, {url: (200, {}, STL)})
+    job, source = printables_file(monkeypatch, tmp_path, url)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert reached == []
+    assert not (tmp_path / "source" / "benchy.stl").exists()
+
+
+def test_site_download_refuses_a_redirect_host_that_rebinds_to_private(monkeypatch, tmp_path):
+    start = "http://downloads.thingiverse.example/files/101"
+    storage = f"http://{REBOUND_HOST}/benchy.stl?signature=1"
+    reached = rebinding_network(monkeypatch, {
+        start: (302, {"Location": storage}, b""),
+        storage: (200, {}, STL)})
+    job, source = thingiverse_file(monkeypatch, tmp_path, start)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert reached == sorted(PUBLIC)  # only the site itself, never the rebound host
+
+
+def test_site_download_dials_the_checked_address_and_keeps_the_host_name(public_dns, monkeypatch):
+    # The socket goes to the checked address; TLS still names and verifies the host.
+    dialed, tls_names = [], []
+
+    class Context:
+        def wrap_socket(self, sock, server_hostname=None):
+            tls_names.append(server_hostname)
+            return sock
+
+    monkeypatch.setattr(socket, "create_connection",
+                        lambda address, *args: dialed.append(address) or S(setsockopt=lambda *a: None))
+    conn = jobs_sources._PublicDialHTTPSConnection("files.example", context=Context())
+    conn.connect()
+    assert dialed == [(next(iter(PUBLIC)), 443)]
+    assert tls_names == ["files.example"]
 
 
 # --------------------------------------------------------------------- prepared intake e2e
