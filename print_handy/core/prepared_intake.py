@@ -3893,7 +3893,9 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                                                          int((fit_state.get('bed_mm') or BED)[0]),
                                                          brim_policy=options.get('brim_policy'), state=fit_state),
                                                   voice=_voice('split', source, iid))
-            except Exception:
+            except Exception as exc:
+                if not (rotate_100 or single_body or split_unsupported):
+                    logger.warning('could not compute the full-size split plan; no split offered: %s', exc)
                 split_plan = None
             try:
                 if rotate_100 or split_plan or single_body or split_unsupported:
@@ -3906,7 +3908,9 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                                                               brim_policy=options.get('brim_policy'),
                                                               state=fit_state),
                                                        voice=_voice('split', source, iid))
-            except Exception:
+            except Exception as exc:
+                if not (rotate_100 or split_plan or single_body or split_unsupported):
+                    logger.warning('could not check for a full-size split; no split offered: %s', exc)
                 full_size_split = False
             if split_plan:
                 options['split_plan'] = split_plan
