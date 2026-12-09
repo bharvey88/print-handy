@@ -87,15 +87,19 @@ def _install(monkeypatch, fleet):
     monkeypatch.setattr(dashboard, "HISTORY", dashboard.TempHistory())
 
 
-def _serve(tmp, **funcs):
+def _load(tmp, fleet=FLEET):
     local = Path(tmp) / "local.yaml"
     roster = "".join(f"  - id: {pid}\n    name: {name}\n    model: {model}\n"
-                     f"    moonraker_url: {_url(pid)}\n" for pid, name, model in FLEET)
+                     f"    moonraker_url: {_url(pid)}\n" for pid, name, model in fleet)
     local.write_text(f"paths:\n  state_home: {tmp}/hermes\n  records_vault: {tmp}/vault\n"
                      "webui:\n  enabled: true\n  port: 8765\n"
                      "printers:\n" + roster)
     environ = {"PRINT_HANDY_CONFIG": str(local)}
-    data = settings.load(environ=environ)
+    return environ, settings.load(environ=environ)
+
+
+def _serve(tmp, **funcs):
+    environ, data = _load(tmp)
     snap = status.snapshot(data, environ=environ, heartbeat=None, checks=[],
                            probe=lambda url: (None, "not probed"))
     httpd = server.make_server(data, environ=environ, port=0,
@@ -232,3 +236,85 @@ def test_one_failed_read_loses_only_its_own_card(monkeypatch):
     assert ">Delta<" in delta and "Printer unavailable" not in delta
     assert "Spoolman did not answer." in delta
     assert "exploded" not in page
+
+
+def test_a_dashboard_with_more_hung_reads_than_eight_waits_one_timeout():
+    # Seven printers, all hung: 21 screen, status and spool reads, more
+    # than the eight a fixed pool once ran at a time. In waves of eight
+    # that is three timeouts; side by side it is one.
+    fleet = [(f"ph2036-p{n}", f"Printer {n}", "klipper.generic") for n in range(1, 8)]
+    failing = "ph2036-p4"
+    never = threading.Event()
+
+    def hang():
+        never.wait(TIMEOUT_S)
+
+    def screen_for(printer_id):
+        hang()
+        return True
+
+    def status_for(printer_id):
+        hang()
+        if printer_id == failing:
+            raise TimeoutError("timed out")
+        return 200, {"name": printer_id.upper(),
+                     "status": {"state": "standby", "hotend_c": 21.0, "bed_c": 20.0}}
+
+    def spools_for(printer_id):
+        hang()
+        return 200, {"ok": True, "slots": [{"slot": printer_id}], "shelf": []}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _environ, data = _load(tmp, fleet)
+        started = time.monotonic()
+        built = dashboard.build_dashboard(
+            data, status_for=status_for, spools_for=spools_for, screen_for=screen_for,
+            history=dashboard.TempHistory(), hardware_for=lambda _printer_id: None)
+        elapsed = time.monotonic() - started
+    assert elapsed < 2 * TIMEOUT_S, elapsed
+    cards = built["cards"]
+    assert [card["id"] for card in cards] == [pid for pid, _n, _m in fleet]
+    for card in cards:
+        # The screen and spool reads of the failing printer still land.
+        assert card["screen"] is True
+        assert card["spools"] == {"slots": [{"slot": card["id"]}], "shelf": []}
+        if card["id"] == failing:
+            assert card["state"] == "unavailable"
+            assert card["detail"] == dashboard.UNREACHABLE_TEXT
+        else:
+            assert card["state"] == "standby"
+            assert card["name"] == card["id"].upper()
+
+
+def test_reads_past_the_ceiling_share_one_timeout(monkeypatch):
+    # A batch larger than the thread ceiling: the first two reads start
+    # at once and are waited for in full; the rest only get what is left
+    # of the queued-read wait, so the batch costs one timeout, not three.
+    monkeypatch.setattr(status, "_READ_WORKERS", 2)
+    monkeypatch.setattr(status, "_QUEUED_READ_WAIT_S", TIMEOUT_S, raising=False)
+    never = threading.Event()
+    ran = []
+
+    def call(name, *, hangs=True, fails=False):
+        def read():
+            ran.append(name)
+            if hangs:
+                never.wait(TIMEOUT_S)
+            if fails:
+                raise ConnectionError(f"{name} refused")
+            return name
+        return read
+
+    started = time.monotonic()
+    outcomes = status.read_each([call("a"), call("b", fails=True), call("c"), call("d"),
+                                 call("e", hangs=False)])
+    elapsed = time.monotonic() - started
+    assert elapsed < 1.5 * TIMEOUT_S, elapsed
+    assert outcomes[0] == ("a", None)
+    assert outcomes[1][0] is None and isinstance(outcomes[1][1], ConnectionError)
+    # c and d started late and were still hung; e never got a thread.
+    for value, exc in outcomes[2:]:
+        assert value is None and isinstance(exc, TimeoutError)
+    assert len(outcomes) == 5
+    never.wait(0.1)
+    assert "e" not in ran
