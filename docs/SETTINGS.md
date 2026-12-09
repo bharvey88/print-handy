@@ -62,7 +62,9 @@ Schema, validation limits and TOML migration: [CONFIGURATION-YAML.md](CONFIGURAT
 | `bambu.lan_serial` | `PRINT_HANDY__BAMBU__LAN_SERIAL` | `""` | The Bambu Lab printer's serial number (stored upper case); used in the MQTT topics, not as a credential |
 | `bambu.lan_access_code_env` | `PRINT_HANDY__BAMBU__LAN_ACCESS_CODE_ENV` | `BAMBU_LAN_PASSWORD` | Name of the environment variable holding the printer's LAN access code; the code itself is never a setting |
 | `bambu.start_confirm_s` | `PRINT_HANDY__BAMBU__START_CONFIRM_S` | `90` | Bambu Lab LAN print start: how long, in whole seconds (1-300), the printer is polled every 10 s to report the submitted file as preparing or running before the start is left as uncertain; keep it well under the bot's 420 s start budget, which also covers the upload |
-| `flashforge_stock.host` | `PRINT_HANDY__FLASHFORGE_STOCK__HOST` | `""` | Stock Flashforge printer LAN address; empty leaves the printer offline. The serial and check code stay in `AD5X_SERIAL` and `AD5X_CHECK_CODE`, never in a setting |
+| `flashforge_stock.host` | `PRINT_HANDY__FLASHFORGE_STOCK__HOST` | `""` | Stock Flashforge printer LAN address; empty leaves the printer offline. The serial and check code stay in the environment variables `flashforge_stock.serial_env` and `flashforge_stock.check_code_env` name, never in a setting |
+| `flashforge_stock.serial_env` | `PRINT_HANDY__FLASHFORGE_STOCK__SERIAL_ENV` | `AD5X_SERIAL` | Name of the environment variable holding the stock Flashforge printer's serial number; the serial itself is never a setting |
+| `flashforge_stock.check_code_env` | `PRINT_HANDY__FLASHFORGE_STOCK__CHECK_CODE_ENV` | `AD5X_CHECK_CODE` | Name of the environment variable holding the stock Flashforge printer's check code; the code itself is never a setting |
 | `prusa.link_host` | `PRINT_HANDY__PRUSA__LINK_HOST` | `""` | Prusa printer LAN address for PrusaLink; empty leaves the printer offline (slicing, checks and Discord delivery only). Prusa models only |
 | `elegoo_sdcp.host` | `PRINT_HANDY__ELEGOO_SDCP__HOST` | `""` | Centauri printer LAN address for SDCP; empty leaves the printer offline (slicing, checks and Discord delivery only). Elegoo SDCP models only. SDCP has no authentication; there is no key to configure |
 | `prusa.api_key_env` | `PRINT_HANDY__PRUSA__API_KEY_ENV` | `"PRUSA_LINK_API_KEY"` | Name of the environment variable holding the PrusaLink API key. The key itself is never a setting |
@@ -79,7 +81,8 @@ Schema, validation limits and TOML migration: [CONFIGURATION-YAML.md](CONFIGURAT
 | `services.camera_snapshot_url` | `PRINT_HANDY__SERVICES__CAMERA_SNAPSHOT_URL` | empty | Camera snapshot URL; derived from the Moonraker host when empty |
 | `services.spoolman_url` | `PRINT_HANDY__SERVICES__SPOOLMAN_URL` | empty | Spoolman URL. The Docker config and Compose default to `http://127.0.0.1:8000`, the bundled Spoolman API in the same container. Set another URL, plus `PRINT_HANDY_BUNDLED_SPOOLMAN=false`, to use an existing external Spoolman instead |
 | `services.stock_api_port` | `PRINT_HANDY__SERVICES__STOCK_API_PORT` | `8898` | Flashforge stock API port for IFS presence |
-| `services.octoprint_url` | `PRINT_HANDY__SERVICES__OCTOPRINT_URL` | empty | Printer URL for OctoPrint, including Sovol Marlin keys and an OctoPi that is not the printer. API key: `OCTOPRINT_API_KEY` secret |
+| `services.octoprint_url` | `PRINT_HANDY__SERVICES__OCTOPRINT_URL` | empty | Printer URL for OctoPrint, including Sovol Marlin keys and an OctoPi that is not the printer. API key: the secret `services.octoprint_api_key_env` names |
+| `services.octoprint_api_key_env` | `PRINT_HANDY__SERVICES__OCTOPRINT_API_KEY_ENV` | `OCTOPRINT_API_KEY` | Name of the environment variable holding the OctoPrint API key; the key itself is never a setting |
 | `discord.chat_id` | `PRINT_HANDY__DISCORD__CHAT_ID` | empty | Discord channel ID |
 | `discord.approval_user_id` | `PRINT_HANDY__DISCORD__APPROVAL_USER_ID` | empty | Discord user IDs allowed to approve, comma or space separated. Several household members can be listed. These are also the only users who may yolo (print without enforcing checks); with none set, nobody may yolo on this platform. Axis limits and heater maximums are enforced even under yolo (see [DISCORD-BOT-SETUP.md](DISCORD-BOT-SETUP.md#yolo)) |
 | `discord.approval_all_users` | `PRINT_HANDY__DISCORD__APPROVAL_ALL_USERS` | `false` | `true` lets anyone allowed to use the bot approve prints, and yolo once at least one `approval_user_id` is set. A user on `denied_user_ids` is still refused |
@@ -489,6 +492,7 @@ Each printer's runtime state lives in its own folder, `state/printers/<id>/` und
 | `printers.moonraker_url` | `PRINT_HANDY__PRINTERS__<ID>__MOONRAKER_URL` | — | This entry's `services.moonraker_url`; must be empty for offline, Bambu LAN, stock Flashforge, PrusaLink and SDCP models |
 | `printers.moonraker_ws_url` | `PRINT_HANDY__PRINTERS__<ID>__MOONRAKER_WS_URL` | — | This entry's `services.moonraker_ws_url`; derived from `moonraker_url` when empty |
 | `printers.octoprint_url` | `PRINT_HANDY__PRINTERS__<ID>__OCTOPRINT_URL` | — | This entry's `services.octoprint_url`, for OctoPrint models |
+| `printers.octoprint_api_key_env` | `PRINT_HANDY__PRINTERS__<ID>__OCTOPRINT_API_KEY_ENV` | | This entry's `services.octoprint_api_key_env`: the environment variable holding this printer's OctoPrint API key. Empty uses the shared `OCTOPRINT_API_KEY`. The add-printer flows write `OCTOPRINT_API_KEY_<ID>`, so two OctoPrint printers can hold different keys |
 | `printers.camera_snapshot_url` | `PRINT_HANDY__PRINTERS__<ID>__CAMERA_SNAPSHOT_URL` | — | This entry's `services.camera_snapshot_url`; derived from `moonraker_url` when empty |
 | `printers.spoolman_url` | `PRINT_HANDY__PRINTERS__<ID>__SPOOLMAN_URL` | — | This entry's own Spoolman instance (#1536), for example the one this printer's Moonraker already points at; empty uses the shared `services.spoolman_url` |
 | `printers.spoolman_accounting` | `PRINT_HANDY__PRINTERS__<ID>__SPOOLMAN_ACCOUNTING` | — | Who counts filament usage for this entry's printer (#1536): `auto`, `print_handy` or `printer`; empty uses `spool.accounting` |
@@ -499,6 +503,8 @@ Each printer's runtime state lives in its own folder, `state/printers/<id>/` und
 | `printers.link_host` | `PRINT_HANDY__PRINTERS__<ID>__LINK_HOST` | — | This entry's `prusa.link_host` (Prusa models only) |
 | `printers.api_key_env` | `PRINT_HANDY__PRINTERS__<ID>__API_KEY_ENV` | — | This entry's `prusa.api_key_env`: the environment variable holding the PrusaLink API key |
 | `printers.host` | `PRINT_HANDY__PRINTERS__<ID>__HOST` | — | This entry's `elegoo_sdcp.host` or `flashforge_stock.host`, chosen by the entry's model; no other model takes a `host` |
+| `printers.serial_env` | `PRINT_HANDY__PRINTERS__<ID>__SERIAL_ENV` | | This entry's `flashforge_stock.serial_env`: the environment variable holding this stock Flashforge printer's serial. Empty uses the shared `AD5X_SERIAL`. The add-printer flows write `AD5X_SERIAL_<ID>` |
+| `printers.check_code_env` | `PRINT_HANDY__PRINTERS__<ID>__CHECK_CODE_ENV` | | This entry's `flashforge_stock.check_code_env`: the environment variable holding this stock Flashforge printer's check code. Empty uses the shared `AD5X_CHECK_CODE`. The add-printer flows write `AD5X_CHECK_CODE_<ID>` |
 | `printers.nozzle_type` | `PRINT_HANDY__PRINTERS__<ID>__NOZZLE_TYPE` | — | This entry's `printer.nozzle_type` override, limited to the model's supported types |
 | `printers.build_plate` | `PRINT_HANDY__PRINTERS__<ID>__BUILD_PLATE` | — | This entry's `printer.build_plate` |
 | `printers.tool_count` | `PRINT_HANDY__PRINTERS__<ID>__TOOL_COUNT` | — | This entry's `printer.tool_count` override, for multi-tool models |
@@ -614,7 +620,7 @@ Each stored key is bound to the host it was first used with (#1192), recorded in
 | `LIVE_STREAM_SESSION_SECRET` | Live camera in Discord: signs the Activity session markers. Never a setting |
 | `TUNNEL_TOKEN` | Live camera in Discord: the named Cloudflare Tunnel's token. Read only by the optional `cloudflared` sidecar; Print Handy itself never uses it |
 | `LLM_API_KEY` | Optional key for the one AI endpoint, `llm.chat_url`. The variable name is `llm.api_key_env` |
-| `OCTOPRINT_API_KEY` | `octoprint.marlin` printers: OctoPrint application key |
+| `OCTOPRINT_API_KEY` | `octoprint.marlin` printers: OctoPrint application key. The variable name is `services.octoprint_api_key_env`; a roster entry can name its own (`printers.octoprint_api_key_env`) |
 | `BAMBU_LAN_PASSWORD` | Bambu Lab printers: the LAN access code for read-only status. The variable name is `bambu.lan_access_code_env` |
 | `MOONRAKER_API_KEY` | Moonraker API key, only when Moonraker requires one |
 | `MAKERWORLD_TOKEN` | MakerWorld links: the account token, used when `~/.config/bambu/token` does not exist (a saved file wins) |
@@ -624,8 +630,8 @@ Each stored key is bound to the host it was first used with (#1192), recorded in
 | `THANGS_TOKEN` | Thangs downloads: the login token, used when `~/.config/thangs/token` does not exist (a saved file wins) |
 | `NEXPRINT_TOKEN` | Nexprint downloads: the login token, used when `~/.config/nexprint/token` does not exist (a saved file wins) |
 | `MYMINIFACTORY_OAUTH_TOKEN` | MyMiniFactory downloads: the OAuth sign-in's access token, used when `~/.config/myminifactory/oauth_token` does not exist (a saved file wins) |
-| `AD5X_SERIAL` | Stock Flashforge printers: the printer serial number for the stock LAN API. Never a setting; set it together with `flashforge_stock.host` |
-| `AD5X_CHECK_CODE` | Stock Flashforge printers: the printer check code for the stock LAN API. Never a setting |
+| `AD5X_SERIAL` | Stock Flashforge printers: the printer serial number for the stock LAN API. Never a setting; set it together with `flashforge_stock.host`. The variable name is `flashforge_stock.serial_env`; a roster entry can name its own (`printers.serial_env`) |
+| `AD5X_CHECK_CODE` | Stock Flashforge printers: the printer check code for the stock LAN API. Never a setting. The variable name is `flashforge_stock.check_code_env`; a roster entry can name its own (`printers.check_code_env`) |
 
 The MakerWorld account token is not an environment variable. It is the file `~/.config/bambu/token` (Docker: `/data/.config/bambu/token`), needed only for MakerWorld links; see [MakerWorld account token](PROJECT-REFERENCE.md#makerworld-account-token).
 

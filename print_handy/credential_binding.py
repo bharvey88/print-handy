@@ -67,12 +67,14 @@ SLOTS = {slot.setting: slot for slot in (
     Slot("matrix.homeserver_url", "Matrix",
          lambda cfg: (_setting(cfg, "matrix", "access_token_env") or "MATRIX_ACCESS_TOKEN",)),
     Slot("services.moonraker_url", "Moonraker", lambda cfg: ("MOONRAKER_API_KEY",)),
-    Slot("services.octoprint_url", "OctoPrint", lambda cfg: ("OCTOPRINT_API_KEY",)),
+    Slot("services.octoprint_url", "OctoPrint",
+         lambda cfg: (_setting(cfg, "services", "octoprint_api_key_env") or "OCTOPRINT_API_KEY",)),
     Slot("bambu.lan_host", "Bambu Lab LAN",
          lambda cfg: (_setting(cfg, "bambu", "lan_access_code_env") or "BAMBU_LAN_PASSWORD",)),
     Slot("prusa.link_host", "PrusaLink",
          lambda cfg: (_setting(cfg, "prusa", "api_key_env") or "PRUSA_LINK_API_KEY",)),
-    Slot("flashforge_stock.host", "Flashforge", lambda cfg: ("AD5X_CHECK_CODE",)),
+    Slot("flashforge_stock.host", "Flashforge",
+         lambda cfg: (_setting(cfg, "flashforge_stock", "check_code_env") or "AD5X_CHECK_CODE",)),
 )}
 
 

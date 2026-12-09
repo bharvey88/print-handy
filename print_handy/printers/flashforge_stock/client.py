@@ -40,12 +40,14 @@ class StockLanError(RuntimeError):
     """A stock LAN failure. The message never carries the check code or a response body."""
 
 
-def _credentials():
-    """(serial, check code) from the environment. Missing values raise before any request."""
-    serial = os.environ.get("AD5X_SERIAL", "").strip()
-    code = os.environ.get("AD5X_CHECK_CODE", "").strip()
+def _credentials(serial_env="AD5X_SERIAL", check_code_env="AD5X_CHECK_CODE"):
+    """(serial, check code) from the named environment variables (#2036: each printer
+    may name its own pair). Missing values raise before any request, naming the
+    variables and never a value."""
+    serial = os.environ.get(serial_env, "").strip()
+    code = os.environ.get(check_code_env, "").strip()
     if not serial or not code:
-        raise StockLanError("stock LAN credentials missing (AD5X_SERIAL, AD5X_CHECK_CODE)")
+        raise StockLanError(f"stock LAN credentials missing ({serial_env}, {check_code_env})")
     return serial, code
 
 
@@ -58,9 +60,10 @@ def _endpoint(host, path):
 class StockClient:
     """One printer. `post(url, body, content_type)` returns the parsed JSON object."""
 
-    def __init__(self, host, *, post=None):
+    def __init__(self, host, *, post=None, serial_env="AD5X_SERIAL", check_code_env="AD5X_CHECK_CODE"):
         self.host = str(host or "").strip()
         self._post = post or _urlopen_post
+        self._env_names = (serial_env, check_code_env)
 
     def _send(self, path, body, content_type="application/json"):
         try:
@@ -77,7 +80,7 @@ class StockClient:
 
     def detail(self):
         """The /detail object. Raises when the printer refuses or the payload has no detail."""
-        serial, code = _credentials()
+        serial, code = _credentials(*self._env_names)
         reply = self._send(DETAIL_PATH, {"serialNumber": serial, "checkCode": code})
         detail = reply.get("detail")
         if not isinstance(detail, dict):
@@ -91,7 +94,7 @@ class StockClient:
         what they actuate is the caller's protocol knowledge (see camera.py
         for streamCtrl_cmd). The check code rides in the body, as always.
         """
-        serial, code = _credentials()
+        serial, code = _credentials(*self._env_names)
         body = {"serialNumber": serial, "checkCode": code,
                 "payload": {"cmd": str(cmd), "args": dict(args or {})}}
         return self._send(CONTROL_PATH, body)
@@ -102,7 +105,7 @@ class StockClient:
             raise StockLanError("invalid stock upload filename")
         if any(mark in filename for mark in ("\r", "\n", '"', "\\")):
             raise StockLanError("invalid stock upload filename")
-        serial, code = _credentials()
+        serial, code = _credentials(*self._env_names)
         data = Path(path).read_bytes()
         boundary = "PrintHandy" + uuid.uuid4().hex
         # gcodeFile is the field the public upload route documents; print stays false so
@@ -136,7 +139,7 @@ class StockClient:
         """
         if not filename or Path(filename).name != filename:
             raise StockLanError("invalid stock print filename")
-        serial, code = _credentials()
+        serial, code = _credentials(*self._env_names)
         body = {
             "serialNumber": serial,
             "checkCode": code,

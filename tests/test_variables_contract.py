@@ -86,6 +86,9 @@ EXEMPTIONS = {
     ("discord", "token_env"): (frozenset({"webui"}), "#286"),
     ("discord", "upload_max_bytes"): (frozenset({"webui"}), "#657"),
     ("discord", "upload_wait_s"): (frozenset({"webui"}), "#657"),
+    # Secret variable names (#2036) stay out of the catalog like every *_env key.
+    ("flashforge_stock", "check_code_env"): (frozenset({"webui"}), "#286"),
+    ("flashforge_stock", "serial_env"): (frozenset({"webui"}), "#286"),
     ("listener", "ifs_presence_poll_s"): (frozenset({"webui"}), "#657"),
     ("listener", "spool_nag_s"): (frozenset({"webui"}), "#657"),
     ("listener", "start_claim_ttl_s"): (frozenset({"webui"}), "#657"),
@@ -134,6 +137,7 @@ EXEMPTIONS = {
     ("printer", "vendor"): (frozenset({"webui"}), "#657"),
     ("prusa", "api_key_env"): (frozenset({"webui"}), "#286"),
     ("services", "moonraker_ws_url"): (frozenset({"webui"}), "#657"),
+    ("services", "octoprint_api_key_env"): (frozenset({"webui"}), "#286"),
     ("services", "stock_api_port"): (frozenset({"webui"}), "#657"),
     ("telegram", "token_env"): (frozenset({"webui"}), "#286"),
     ("telegram", "upload_max_bytes"): (frozenset({"webui"}), "#657"),

@@ -9,7 +9,8 @@ What it gives every log line:
 * a timestamp with time zone, a severity and the logger name (the component), as text or one JSON object per line
 * optional bound context such as the intake id (``bind``), appended to every line while it is bound
 * redaction of Discord, Telegram and Matrix tokens, bearer tokens, ``token=``/``password=`` style values, URL credentials and the
-  value of any ``*_TOKEN``/``*_KEY``/``*_SECRET``/``*_PASSWORD`` environment variable, in the message,
+  value of any ``*_TOKEN``/``*_KEY``/``*_SECRET``/``*_PASSWORD`` environment variable or secret variable
+  a loaded printer roster names, in the message,
   the arguments and the traceback, for every handler
 
 ``stage()`` wraps a multi-step operation: it logs the start, the elapsed time on success, and the elapsed time
@@ -61,12 +62,24 @@ _PATTERNS = (
 )
 
 
+# Secret variables a loaded roster names (#2036). Per-printer names end in the
+# printer id (AD5X_SERIAL_<ID>, BAMBU_LAN_PASSWORD_<ID>), and the shared stock
+# pair has no secret suffix at all, so the suffix rule never matches them.
+_roster_secret_envs: set[str] = set()
+
+
+def add_secret_env_names(names) -> None:
+    """Also hide the values of these environment variables. The settings loader passes every
+    secret variable a roster entry names; names are only ever added, never dropped."""
+    _roster_secret_envs.update(name for name in names if name)
+
+
 def redact(text: str) -> str:
     """Hide credentials in a string. Safe to call on any text; unmatched text is returned unchanged."""
     if not text:
         return text
     for name, value in os.environ.items():
-        if len(value) >= 8 and name.upper().endswith(_SECRET_ENV_SUFFIXES):
+        if len(value) >= 8 and (name.upper().endswith(_SECRET_ENV_SUFFIXES) or name in _roster_secret_envs):
             text = text.replace(value, REDACTED)
     for pattern, replacement in _PATTERNS:
         text = pattern.sub(replacement, text)

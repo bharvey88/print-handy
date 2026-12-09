@@ -281,7 +281,9 @@ def test_sdcp_blank_host_is_offline_and_host_runs_trust_then_probe(tmp_path):
     assert "Live test: **passed**" in reply
 
 
-def test_stock_walkthrough_names_the_shared_secret_limitation(tmp_path):
+def test_stock_walkthrough_uses_per_printer_secret_names(tmp_path):
+    # #2036: a second stock printer names its own serial and check code
+    # variables instead of sharing the first printer's pair.
     st = store(tmp_path)
     def two_stock():
         data = loader()
@@ -289,15 +291,16 @@ def test_stock_walkthrough_names_the_shared_secret_limitation(tmp_path):
                                   "name": "Stock One", "host": "192.0.2.9"})
         return data
     say(st, "/print-handy add-printer", config_loader=two_stock)
-    walk(st, ["flashforge_stock.ad5x", "Stock Two", "192.0.2.10"])
+    walk(st, ["flashforge_stock.ad5x", "Stock Two"])
+    prompt = say(st, "192.0.2.10")
+    assert "$AD5X_SERIAL_STOCK_TWO" in prompt and "$AD5X_CHECK_CODE_STOCK_TWO" in prompt
+    assert "shared" not in prompt
     reply = say(st, "stored")
-    assert "shared" in reply or "Live connection test" in reply
-    # the prompt itself carried the limitation before answering:
-    st2 = store(tmp_path / "d")
-    say(st2, "/print-handy add-printer", config_loader=two_stock)
-    walk(st2, ["flashforge_stock.ad5x", "Stock Two"])
-    prompt = say(st2, "192.0.2.10")
-    assert "$AD5X_SERIAL" in prompt and "shared" in prompt
+    assert "Live connection test" in reply
+    entry = guided._onboard_entry(st.get("k")["ob_answers"])
+    assert entry == {"id": "stock-two", "model": "flashforge_stock.ad5x", "name": "Stock Two",
+                     "host": "192.0.2.10", "serial_env": "AD5X_SERIAL_STOCK_TWO",
+                     "check_code_env": "AD5X_CHECK_CODE_STOCK_TWO"}
 
 
 def test_zmod_secrets_step_is_ad5x_only():
