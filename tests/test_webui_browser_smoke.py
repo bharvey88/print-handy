@@ -105,17 +105,31 @@ AMBIENT_GLOBALS_PROBE = r"""(() => {
   }
 })();""" % json.dumps(AMBIENT_GLOBALS)
 # (page path, global, read or write) findings that are known and tolerated.
-EXPECTED_AMBIENT_GLOBALS = {
-    # The settings script reads `name` outside show(), so it gets window.name
-    # and hides the restart control on every tab. A separate change fixes that
-    # line; delete this entry when it lands.
-    ("/config", "name", "read"),
-}
+# An entry whose page was visited in a run without the finding firing fails
+# the run, so a fixed script cannot leave its entry behind.
+EXPECTED_AMBIENT_GLOBALS = set()
 
 
 @unittest.skipUnless(BROWSER_SMOKE, GATE_REASON)
 class WebUIBrowserSmokeTests(unittest.TestCase):
     """The gated smoke set. Each test gets a fresh server + browser page."""
+
+    @classmethod
+    def setUpClass(cls):
+        # Across the whole run: the paths the probe saw load and the tolerated
+        # findings that fired. A run that skips a page cannot judge its entry.
+        cls.ambient_pages_visited = set()
+        cls.ambient_expected_fired = set()
+
+    @classmethod
+    def tearDownClass(cls):
+        unused = sorted(entry for entry in EXPECTED_AMBIENT_GLOBALS
+                        if entry[0] in cls.ambient_pages_visited
+                        and entry not in cls.ambient_expected_fired)
+        if unused:
+            raise AssertionError(
+                f"EXPECTED_AMBIENT_GLOBALS entries never fired on a visited page: {unused}. "
+                "The script no longer does this; delete these entries.")
 
     def setUp(self):
         from playwright.sync_api import sync_playwright
@@ -161,6 +175,8 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.page.on("console", self._record_console_error)
         self.page.on("response", self._record_response_error)
         self.ambient_globals = []
+        self.page.on("framenavigated", lambda frame: self.ambient_pages_visited.add(
+            urlsplit(frame.url).path))
         self.page.expose_binding("__phAmbientGlobal", self._record_ambient_global)
         self.page.add_init_script(AMBIENT_GLOBALS_PROBE)
 
@@ -521,7 +537,9 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
 
     def _record_ambient_global(self, source, prop, how, caller):
         path = urlsplit(source["frame"].url).path
-        if (path, prop, how) not in EXPECTED_AMBIENT_GLOBALS:
+        if (path, prop, how) in EXPECTED_AMBIENT_GLOBALS:
+            self.ambient_expected_fired.add((path, prop, how))
+        else:
             self.ambient_globals.append((path, prop, how, caller))
 
     def _record_response_error(self, response):
