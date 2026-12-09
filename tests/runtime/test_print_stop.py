@@ -156,7 +156,7 @@ def test_listener_cancel_posts_one_message_without_waiting_for_diagnostics(monke
     diagnostic_started = threading.Event()
     release_diagnostic = threading.Event()
 
-    def slow_report(filename, reason=None, *, operator_cancel=False):
+    def slow_report(filename, reason=None, *, operator_cancel=False, identity=None):
         diagnostic_started.set()
         assert release_diagnostic.wait(timeout=2)
         return True
@@ -175,7 +175,7 @@ def test_listener_cancel_posts_one_message_without_waiting_for_diagnostics(monke
 
         asyncio.run(exercise())
     # A Moonraker "cancelled" transition is the operator-cancel shape (#1373).
-    report.assert_called_once_with("a.gcode", mock.ANY, operator_cancel=True)
+    report.assert_called_once_with("a.gcode", mock.ANY, operator_cancel=True, identity=mock.ANY)
 
 
 def test_listener_cancel_does_not_auto_restart_firmware(monkeypatch):

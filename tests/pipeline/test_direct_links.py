@@ -6,8 +6,12 @@ its destination checks are the code under test, never the network.
 """
 import asyncio
 import io
+import ipaddress
 import json
+import socket
 import urllib.error
+import urllib.request
+import urllib.response
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace as S
@@ -15,7 +19,9 @@ from types import SimpleNamespace as S
 import pytest
 
 from print_handy.core import intake_resources, link_intake, prepared_intake
+from print_handy.jobs import common as jobs_common
 from print_handy.jobs import sources as jobs_sources
+from tests.bound_names import setattr_bound
 from .test_color_intake import state  # noqa: F401  (used by the e2e flow)
 from .test_prepared_intake import Adapter, env  # noqa: F401  (env is the shared harness fixture)
 
@@ -279,6 +285,217 @@ def test_download_http_404_named(public_dns, monkeypatch, tmp_path):
     job, source = job_and_source()
     with pytest.raises(jobs_sources.DirectLinkError, match="HTTP 404"):
         jobs_sources.direct_download(job, source, tmp_path / "source")
+
+
+# --------------------------------------------------------------------- model site downloads
+
+SITE_FILE_URL = "https://files.printables.example/media/benchy.stl"
+THING_FILE_URL = "https://api.thingiverse.com/files/101/download"
+
+
+def site_transport(monkeypatch, answers):
+    """Answer model site downloads from ``answers`` (url -> (status, headers, body)).
+
+    Only the socket layer is faked: urllib's opener and redirect handling run
+    as in production, and urlopen gets the same fake so nothing reaches the
+    network. Returns the (url, Authorization header) of every request opened."""
+    opened = []
+
+    def answer(req):
+        opened.append((req.full_url, req.get_header("Authorization")))
+        status, headers, body = answers[req.full_url]
+        msg = Message()
+        for key, value in headers.items():
+            msg[key] = value
+        response = urllib.response.addinfourl(io.BytesIO(body), msg, req.full_url, status)
+        response.msg = "answer"
+        return response
+
+    class FakeHTTP(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return answer(req)
+
+    class FakeHTTPS(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return answer(req)
+
+    real_build_opener = urllib.request.build_opener
+
+    def build_opener(*handlers):
+        return real_build_opener(urllib.request.ProxyHandler({}), FakeHTTP(), FakeHTTPS(), *handlers)
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=None: build_opener().open(req, timeout=timeout))
+    return opened
+
+
+def printables_file(monkeypatch, tmp_path, url):
+    """A Printables job and source whose download-link answer is ``url`` (no sign-in)."""
+    setattr_bound(monkeypatch, jobs_common, "ARCHIVE", tmp_path / "empty-archive")
+    monkeypatch.setattr(jobs_sources, "gql", lambda query, variables: {
+        "data": {"getDownloadLink": {"ok": True, "output": {"link": url}}}})
+    return ({"site": "printables", "model_id": "3111"},
+            {"id": 7, "name": "benchy.stl", "kind": "stls"})
+
+
+def thingiverse_file(monkeypatch, tmp_path, url):
+    """A Thingiverse job and source whose download_url is ``url`` (signed in)."""
+    setattr_bound(monkeypatch, jobs_common, "ARCHIVE", tmp_path / "empty-archive")
+    monkeypatch.setattr(jobs_sources, "thingiverse_headers",
+                        lambda: {"Authorization": "Bearer test-token"})
+    return ({"site": "thingiverse", "model_id": "763622"},
+            {"id": 101, "name": "benchy.stl", "download_url": url})
+
+
+def ipv4(*octets):
+    """A dotted IPv4 address built from its octets, so the file names no private address."""
+    return ".".join(str(octet) for octet in octets)
+
+
+PRIVATE_LAN = ipv4(10, 0, 0, 5)
+HOME_LAN = ipv4(192, 168, 0, 9)
+CLOUD_METADATA = ipv4(169, 254, 169, 254)
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", PRIVATE_LAN, CLOUD_METADATA])
+def test_site_download_to_non_public_address_refused(monkeypatch, tmp_path, address):
+    # The file URL comes from the site's API answer: it gets the direct-link check.
+    monkeypatch.setattr(jobs_sources, "_resolve_host_ips", lambda host: {address})
+    opened = site_transport(monkeypatch, {SITE_FILE_URL: (200, {}, STL)})
+    job, source = printables_file(monkeypatch, tmp_path, SITE_FILE_URL)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert opened == []
+    assert not (tmp_path / "source").exists()
+
+
+@pytest.mark.parametrize("site_file", [printables_file, thingiverse_file])
+def test_site_download_redirect_to_non_public_address_refused(monkeypatch, tmp_path, site_file):
+    start = SITE_FILE_URL if site_file is printables_file else THING_FILE_URL
+    inside = "http://intranet.example/benchy.stl"
+    monkeypatch.setattr(jobs_sources, "_resolve_host_ips",
+                        lambda host: {HOME_LAN} if host == "intranet.example" else set(PUBLIC))
+    opened = site_transport(monkeypatch, {
+        start: (302, {"Location": inside}, b""),
+        inside: (200, {}, STL)})
+    job, source = site_file(monkeypatch, tmp_path, start)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert [url for url, _ in opened] == [start]  # the redirect target was never opened
+
+
+def test_site_download_public_file_still_downloads(public_dns, monkeypatch, tmp_path):
+    site_transport(monkeypatch, {SITE_FILE_URL: (200, {}, STL)})
+    job, source = printables_file(monkeypatch, tmp_path, SITE_FILE_URL)
+    dest = jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert dest == tmp_path / "source" / "benchy.stl" and dest.read_bytes() == STL
+
+
+def test_site_download_public_redirect_still_downloads(public_dns, monkeypatch, tmp_path):
+    storage = "https://storage.thingiverse.example/benchy.stl?signature=1"
+    opened = site_transport(monkeypatch, {
+        THING_FILE_URL: (302, {"Location": storage}, b""),
+        storage: (200, {}, STL)})
+    job, source = thingiverse_file(monkeypatch, tmp_path, THING_FILE_URL)
+    dest = jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert dest.read_bytes() == STL
+    # The token still stays with the site and is not sent to the storage host.
+    assert opened == [(THING_FILE_URL, "Bearer test-token"), (storage, None)]
+
+
+REBOUND_HOST = "files.rebind.example"
+
+
+def rebinding_network(monkeypatch, pages):
+    """Fake DNS and sockets where REBOUND_HOST turns private after its first lookup.
+
+    The first lookup of REBOUND_HOST answers a public address and every later
+    one a private address (DNS rebinding); other names stay public. Each dial
+    resolves the address it is handed, as socket.create_connection does, records
+    the address it reached, and answers plain HTTP from ``pages`` (url -> (status,
+    headers, body)). Returns the list of addresses reached."""
+    lookups = {}
+    reached = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        try:
+            ip = str(ipaddress.ip_address(host))
+        except ValueError:
+            lookups[host] = lookups.get(host, 0) + 1
+            rebound = host == REBOUND_HOST and lookups[host] > 1
+            ip = PRIVATE_LAN if rebound else next(iter(PUBLIC))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+
+    class Sock:
+        def __init__(self):
+            self.sent = b""
+
+        def sendall(self, data):
+            self.sent += data
+
+        def makefile(self, mode):
+            head = self.sent.decode("latin-1").split("\r\n")
+            host = next(line.split(":", 1)[1].strip() for line in head
+                        if line.lower().startswith("host:"))
+            status, headers, body = pages[f"http://{host}{head[0].split()[1]}"]
+            lines = [f"HTTP/1.1 {status} answer", f"Content-Length: {len(body)}"]
+            lines += [f"{key}: {value}" for key, value in headers.items()]
+            return io.BytesIO("\r\n".join(lines).encode() + b"\r\n\r\n" + body)
+
+        def setsockopt(self, *args):
+            pass
+
+        def close(self):
+            pass
+
+    def create_connection(address, *args, **kwargs):
+        reached.append(socket.getaddrinfo(address[0], address[1])[0][4][0])
+        return Sock()
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    return reached
+
+
+def test_site_download_refuses_a_host_that_rebinds_to_private(monkeypatch, tmp_path):
+    # Public when checked, private when urllib would look it up again to connect.
+    url = f"http://{REBOUND_HOST}/media/benchy.stl"
+    reached = rebinding_network(monkeypatch, {url: (200, {}, STL)})
+    job, source = printables_file(monkeypatch, tmp_path, url)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert reached == []
+    assert not (tmp_path / "source" / "benchy.stl").exists()
+
+
+def test_site_download_refuses_a_redirect_host_that_rebinds_to_private(monkeypatch, tmp_path):
+    start = "http://downloads.thingiverse.example/files/101"
+    storage = f"http://{REBOUND_HOST}/benchy.stl?signature=1"
+    reached = rebinding_network(monkeypatch, {
+        start: (302, {"Location": storage}, b""),
+        storage: (200, {}, STL)})
+    job, source = thingiverse_file(monkeypatch, tmp_path, start)
+    with pytest.raises(jobs_sources.DirectLinkError, match="not a public address"):
+        jobs_sources.download_for_site(job, source, tmp_path / "source")
+    assert reached == sorted(PUBLIC)  # only the site itself, never the rebound host
+
+
+def test_site_download_dials_the_checked_address_and_keeps_the_host_name(public_dns, monkeypatch):
+    # The socket goes to the checked address; TLS still names and verifies the host.
+    dialed, tls_names = [], []
+
+    class Context:
+        def wrap_socket(self, sock, server_hostname=None):
+            tls_names.append(server_hostname)
+            return sock
+
+    monkeypatch.setattr(socket, "create_connection",
+                        lambda address, *args: dialed.append(address) or S(setsockopt=lambda *a: None))
+    conn = jobs_sources._PublicDialHTTPSConnection("files.example", context=Context())
+    conn.connect()
+    assert dialed == [(next(iter(PUBLIC)), 443)]
+    assert tls_names == ["files.example"]
 
 
 # --------------------------------------------------------------------- prepared intake e2e

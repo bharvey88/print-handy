@@ -418,13 +418,16 @@ def capture_stop(filename, trigger):
         return ""
 
 
-def post_cancel_report(filename, reason=None, *, operator_cancel=False):
+def post_cancel_report(filename, reason=None, *, operator_cancel=False, identity=None):
     """Full Klipper report on a cancel nobody asked for; title plus roast for the bot's own.
 
     ``operator_cancel`` is True only for a Moonraker "cancelled" transition (not a
     print that dropped to standby at the printer); with the bot's own cancel
     marker fresh, the operator asked for it and the short post is enough (#1373).
+    ``identity`` keys the roast to this print, as the error post's is (#2038):
+    keyed by file name alone, a cancelled reprint repeated the last cancel's line.
     """
+    roast_key = f"cancelled:{identity or filename}"
     if reason is None:
         reason = capture_stop(filename, "cancel")
     mention = starter_pings.ping_for("cancelled", job_key=filename) or None
@@ -438,7 +441,7 @@ def post_cancel_report(filename, reason=None, *, operator_cancel=False):
         # title and the roast say it; temperatures, Z height and console
         # lines are for a stop nobody asked for.
         return post(_with_status_roast(f"Print cancelled: {_cancel_title(filename)}", filename,
-                                       "cancelled", f"cancelled:{filename}"),
+                                       "cancelled", roast_key),
                     **({"mention_user_id": mention} if mention else {}))
     try:
         from . import klipper_report
@@ -450,7 +453,7 @@ def post_cancel_report(filename, reason=None, *, operator_cancel=False):
     except Exception as exc:
         warn(f"klipper report failed: {exc!r}")
         text = print_summary.format_event("cancelled", filename)
-    return post(_with_status_roast(text, filename, "cancelled", f"cancelled:{filename}"),
+    return post(_with_status_roast(text, filename, "cancelled", roast_key),
                 **({"mention_user_id": mention} if mention else {}))
 
 
@@ -3200,11 +3203,6 @@ def announce_warmup_done(filename):
     line = _objects_line(filename)
     if line:
         text += "\n" + line
-    from ..core import status_voice
-    # print_monitor: the one in-print milestone post that exists. The key is
-    # per print and milestone, so a replayed edit keeps the same line.
-    text += "\n" + status_voice.voiced("Warmup complete, now printing.", "print_monitor",
-                                       event_key=f"{filename}:warmup_done")
     message_id = None
     channel_id = None
     try:
@@ -3220,6 +3218,12 @@ def announce_warmup_done(filename):
         log(f"no warmup edit recorded for this claimed start (its start post is final); "
             f"warmup done silently file={filename!r}")
         return False
+    from ..core import status_voice
+    # print_monitor: the one in-print milestone post that exists. The key is
+    # per start post and milestone, so a replayed edit keeps the same line
+    # while a reprint of the same file draws its own (#2038).
+    text += "\n" + status_voice.voiced("Warmup complete, now printing.", "print_monitor",
+                                       event_key=f"{filename}:{message_id}:warmup_done")
     if message_id:
         try:
             from . import print_alert_buttons as pab
@@ -4186,7 +4190,16 @@ class Listener:
         Fail-soft like the polls beside it: an unreadable printer changes
         nothing.
         """
-        claims = claimed_start_filenames()
+        from .. import listeners as _listeners
+
+        default_id = settings.default_printer_id()
+        printer_id = _listeners.instance_printer_id() or default_id
+
+        def owns_claim(filename):
+            owner = start_claims.claim_printer(filename, path=START_CLAIMS)
+            return (owner or default_id) == printer_id
+
+        claims = [filename for filename in claimed_start_filenames() if owns_claim(filename)]
         self.abandoned_watch.retain(claims)
         for filename in claims:
             try:
@@ -4203,6 +4216,9 @@ class Listener:
             def target(name):
                 value = (status.get(name) or {}).get("target")
                 return float(value) if isinstance(value, (int, float)) else None
+            if not owns_claim(filename):
+                self.abandoned_watch.retire(filename)
+                continue  # ownership may have changed while awaiting printer status
             if self.abandoned_watch.observe(filename, stats.get("state"),
                                             target("extruder"), target("heater_bed"),
                                             claimed_at=start_claim_time(filename)):
@@ -4375,7 +4391,8 @@ class Listener:
                 # Klipper shut down mid print, so Moonraker never sees the screen cancel. The stock firmware does.
                 if (await asyncio.to_thread(print_control.status)).get("klippy") == "shutdown":
                     reason = await asyncio.to_thread(capture_stop, self.filename, "cancel")
-                    await asyncio.to_thread(post_cancel_report, self.filename, reason)
+                    await asyncio.to_thread(post_cancel_report, self.filename, reason,
+                                            identity=self.print_identity)
                     self.start_screen_cancel_reboot(f"native {self.prev_native}->{native} during emergency stop")
             self.prev_native = native
             if self.state in ("printing", "paused"):
@@ -5699,7 +5716,7 @@ class Listener:
                 reason = None
             task = asyncio.create_task(asyncio.to_thread(
                 post_cancel_report, self.filename, reason,
-                operator_cancel=(new_state == "cancelled" and not gone)))
+                operator_cancel=(new_state == "cancelled" and not gone), identity=identity))
             self.background_tasks.add(task)
             task.add_done_callback(self.background_tasks.discard)
             from . import klipper_report

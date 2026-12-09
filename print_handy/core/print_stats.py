@@ -46,10 +46,11 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from . import print_name
 
 
 def record_key(record):
@@ -69,35 +70,30 @@ def record_key(record):
 UNKNOWN = "unknown"
 
 
-_TITLE_MAX = 80
-# A drive or root prefix, two or more separators, or a separator before a
-# model/G-code file name: "A/B bracket" is a title, "/data/x/part.gcode" is a path.
-_PATH_LIKE_RE = re.compile(
-    r"^(?:[A-Za-z]:[\\/]|[\\/]|\.{1,2}[\\/])|[\\/].*[\\/]|[\\/][^\\/]*\.(?:gcode|3mf|stl|bgcode)$",
-    re.IGNORECASE)
-
-
 def display_title(title, job_key=None):
     """A title safe to show or share, or None when there is nothing to show.
 
     A record's title falls back to its job key, and a job key can be a
-    file path. A value with a path separator is reduced to the file's base
-    name without its extension, control characters are dropped and runs of
-    whitespace collapse, so a path never reaches a page, a commentary line
-    or a share bundle.
+    file path or a hashed printer file name. Both go through the one
+    display-name resolver (:mod:`print_handy.core.print_name`, #2039): a
+    path is reduced to its base name, recognized generated noise (hash,
+    extension, timestamp, slicer suffix) is dropped and control characters
+    go, so a path or a hash never reaches a page, a commentary line or a
+    share bundle.
     """
-    for candidate in (title, job_key):
-        if not isinstance(candidate, str):
-            continue
-        text = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in candidate)
-        text = " ".join(text.split())
-        if _PATH_LIKE_RE.search(text):
-            text = text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-            text = text.rsplit(".", 1)[0] if "." in text.strip(".") else text
-            text = " ".join(text.split())
-        if text:
-            return text[:_TITLE_MAX]
-    return None
+    name = print_name.resolve(title, job_key)
+    return None if name.label == print_name.UNTITLED else name.label
+
+
+def record_title(record):
+    """The label a history row shows for one print record (#2039).
+
+    The record's own title wins, then its printer file name (job key or
+    G-code file), then "Print #N" from its number. Display only: joins and
+    repeat counts key on the record's identity, never on this label.
+    """
+    return print_name.label(record.get("title"), record.get("job_key") or record.get("gcode_file"),
+                            print_number=record.get("print_number"))
 
 
 def prints_dir(records_vault):
@@ -974,11 +970,6 @@ _FAILURE_CAUSES = (
 )
 
 
-def _record_title(record):
-    return (display_title(record.get("title"), record.get("job_key") or record.get("gcode_file"))
-            or "Untitled print")
-
-
 def _outcome(record):
     return _OUTCOME_OF_STATUS.get(_status(record), "unknown")
 
@@ -1094,7 +1085,9 @@ def _recent_prints(rows, limit=10, outcomes=None):
         reason = record.get("stop_reason")
         material = _label(record.get("filament_material"))
         out.append({
-            "title": _record_title(record), "print_number": record.get("print_number"),
+            "title": record_title(record), "print_number": record.get("print_number"),
+            # The printed file's own base name, for a details line (#2039).
+            "file": print_name.original(record.get("gcode_file") or record.get("job_key")) or None,
             "printer": _label(record.get("printer")), "status": _status(record),
             "outcome": (outcomes or {}).get(id(record), _outcome(record)),
             "started_at": record.get("started_at"),

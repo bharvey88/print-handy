@@ -37,7 +37,7 @@ def test_warmup_done_edit_carries_one_monitor_quip_after_the_facts(job, tmp_path
     voiced, calls = _warmup_edit(monkeypatch, tmp_path, job, True)
     assert voiced.endswith("\nWarmup complete, now printing. [print_monitor quip]")
     assert [(stage, kw.get("event_key")) for stage, kw in calls] == [
-        ("print_monitor", f"{job.hashed}:warmup_done")]  # one key per print and milestone
+        ("print_monitor", f"{job.hashed}:777:warmup_done")]  # one key per start post and milestone
 
 
 def test_warmup_done_edit_without_a_quip_is_byte_identical(job, tmp_path, monkeypatch):

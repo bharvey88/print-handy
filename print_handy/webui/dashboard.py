@@ -65,6 +65,7 @@ list. The dashboard never breaks the Status page it rides on.
 """
 from __future__ import annotations
 
+import functools
 import html
 import logging
 import re
@@ -75,7 +76,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .. import go2rtc, settings
-from ..core import print_stats
+from ..core import print_name, print_stats
 from . import controls as controls_module
 from . import data as data_module
 from . import screen as screen_module
@@ -169,7 +170,7 @@ def recent_prints(data, limit=_RECENT_LIMIT, *, records_vault=None):
     """The newest finished print records, newest first.
 
     Rows carry only what a record itself states: title (through
-    ``print_stats.display_title``, so a path never reaches the page),
+    ``print_stats.record_title``, so a path or a hash never reaches the page),
     status, duration, filament grams and material, and the finish (or
     start) time as epoch seconds. A records problem is an empty list.
     """
@@ -187,7 +188,7 @@ def recent_prints(data, limit=_RECENT_LIMIT, *, records_vault=None):
         duration = record.get("print_duration_seconds")
         grams = record.get("filament_used_g")
         rows.append({
-            "title": print_stats.display_title(record.get("title")) or "untitled",
+            "title": print_stats.record_title(record),
             "status": status,
             "when": when,
             "duration_s": float(duration) if isinstance(duration, (int, float))
@@ -343,7 +344,7 @@ def latest_insults(data, limit=_INSULT_LIMIT, *, records_vault=None):
         if not line:
             continue
         rows.append({
-            "title": print_stats.display_title(record.get("title")) or "untitled",
+            "title": print_stats.record_title(record),
             "when": when or None, "status": status, "line": line})
     return rows
 
@@ -497,8 +498,16 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
     if hardware_for is None:
         hardware_for = controls_module._hardware_record
     controls_on = controls_module.controls_enabled(data)
-    for entry in entries:
+    # The reads that can wait on a printer or Spoolman run side by side
+    # (#2036); the cards are still built here, in roster order, so the
+    # temperature history is only ever touched from this thread.
+    reads = (screen_for, status_for, spools_for)
+    outcomes = status_module.read_each(
+        functools.partial(read, entry["id"]) for entry in entries for read in reads)
+    for index, entry in enumerate(entries):
         printer_id = entry["id"]
+        screen_read, status_read, spools_read = outcomes[
+            index * len(reads):(index + 1) * len(reads)]
         card = {"id": printer_id, "name": entry.get("name") or printer_id,
                 "model": entry.get("model") or "", "default": printer_id == default_id,
                 "live": {}, "state": "unavailable", "detail": "",
@@ -511,7 +520,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
         except Exception as exc:  # identity facts only; the card still renders
             log.debug("dashboard view failed for %s: %s", printer_id, exc)
         try:
-            card["screen"] = bool(screen_for(printer_id))
+            card["screen"] = bool(status_module.settled(screen_read))
         except Exception as exc:  # a failed screen check is no panel
             log.debug("dashboard screen check failed for %s: %s", printer_id, exc)
         try:
@@ -519,7 +528,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
         except Exception as exc:  # no panel facts is a note, never a broken card
             log.warning("dashboard hardware read failed for %s: %s", printer_id, exc)
         try:
-            _code, body = status_for(printer_id)
+            _code, body = status_module.settled(status_read)
             live = (body or {}).get("status") or {}
             card["live"] = live
             card["state"] = str(live.get("state") or "unavailable")
@@ -537,7 +546,7 @@ def build_dashboard(data, *, status_for=None, spools_for=None, history=None,
             card["detail"] = UNREACHABLE_TEXT
         card["history"] = history.samples(printer_id)
         try:
-            code, sbody = spools_for(printer_id)
+            code, sbody = status_module.settled(spools_read)
             if code == 200 and (sbody or {}).get("ok"):
                 card["spools"] = {"slots": sbody.get("slots") or [],
                                   "shelf": sbody.get("shelf") or []}
@@ -596,22 +605,27 @@ _STATE_BADGES = {"printing": "ok", "paused": "warn", "error": "bad",
                  "unavailable": "bad"}
 
 
+def _job_name(live):
+    """The live job's readable name, or "" with no job file (#2039)."""
+    return print_name.label(None, live.get("filename")) if live.get("filename") else ""
+
+
 def _headline(card):
     """(headline, subline) for one card's state, the sample's wording."""
     state, live = card["state"], card["live"]
     if state in ("printing",):
-        return "Printing", str(live.get("filename") or "")
+        return "Printing", _job_name(live)
     if state == "paused":
-        return "Paused", str(live.get("filename") or "")
+        return "Paused", _job_name(live)
     if state in ("idle", "standby", "ready", "operational"):
         return "Ready for the next print", "Load a spool, pick a file, go."
     if state == "complete":
-        return "Print complete", str(live.get("filename") or "")
+        return "Print complete", _job_name(live)
     if state == "error":
-        return "Print error", str(live.get("filename") or card["detail"] or "")
+        return "Print error", _job_name(live) or str(card["detail"] or "")
     if state == "unavailable":
         return "Printer unavailable", card["detail"]
-    return state.capitalize(), str(live.get("filename") or "")
+    return state.capitalize(), _job_name(live)
 
 
 def _ring(card):
@@ -914,7 +928,10 @@ def _card(card):
             '<p class="muted dash-cam-note"></p></div>')
     side = [f'<div class="dash-job">{_ring(card)}<div><p class="job-line">{_esc(headline)}</p>']
     if subline:
-        side.append(f'<p class="muted">{_esc(subline)}</p>')
+        # A job name keeps the printer's own file name on hover (#2039).
+        file_name = (f' title="{_esc(print_name.original(live["filename"]))}"'
+                     if live.get("filename") and subline == _job_name(live) else "")
+        side.append(f'<p class="muted"{file_name}>{_esc(subline)}</p>')
     meta = []
     layer, total = live.get("layer"), live.get("total_layers")
     if layer is not None and total is not None:

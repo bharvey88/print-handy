@@ -42,6 +42,7 @@ import threading
 import unittest
 import zlib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -84,9 +85,51 @@ JPEG_BYTES = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00
               b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\x09\x09\x08\x0a\x0c\x14\x0d\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a\x1f\x1e\x1d\x1a\x1c\x1c $.,\"wxyz\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00\xff\xc4\x00\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\xff\xc4\x00\xb5\x10\x00\x02\x01\x03\x03\x02\x04\x03\x05\x05\x04\x04\x00\x00\x01\x7d\x01\x02\x03\x00\x04\x11\x05\x12\x21\x31\x41\x06\x13\x51\x61\x07\x61\x71\x14\x22\x32\x81\x91\xa1\x08\x23\x42\xb1\xc1\x15\x52\xd1\xf0\x24\x33\x62\x72\x82\x09\x0a\x16\x17\x18\x19\x1a\x25\x26\x27\x28\x29\x2a\x34\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\xfb\xd2\x8a\x28\x03\xff\xd9")
 
 
+# Window properties a bare identifier silently falls through to when the local
+# it meant is out of scope: window.name is "" and no error is raised. No Web UI
+# script means any of them, so every read or write is reported with the page
+# and the calling script position. window.top cannot be redefined.
+AMBIENT_GLOBALS = ("name", "status", "event", "length", "parent", "self", "closed",
+                   "origin", "opener", "frames", "external", "screen")
+AMBIENT_GLOBALS_PROBE = r"""(() => {
+  const report = (prop, how) => {
+    const caller = (new Error().stack || '').split('\n')[3] || '';
+    window.__phAmbientGlobal(prop, how, caller.trim());
+  };
+  for (const prop of %s) {
+    const own = Object.getOwnPropertyDescriptor(window, prop);
+    if (!own || !own.configurable || !own.get) continue;
+    Object.defineProperty(window, prop, {configurable: true, enumerable: own.enumerable,
+      get() { report(prop, 'read'); return own.get.call(window); },
+      set(value) { report(prop, 'write'); if (own.set) own.set.call(window, value); }});
+  }
+})();""" % json.dumps(AMBIENT_GLOBALS)
+# (page path, global, read or write) findings that are known and tolerated.
+# An entry whose page was visited in a run without the finding firing fails
+# the run, so a fixed script cannot leave its entry behind.
+EXPECTED_AMBIENT_GLOBALS = set()
+
+
 @unittest.skipUnless(BROWSER_SMOKE, GATE_REASON)
 class WebUIBrowserSmokeTests(unittest.TestCase):
     """The gated smoke set. Each test gets a fresh server + browser page."""
+
+    @classmethod
+    def setUpClass(cls):
+        # Across the whole run: the paths the probe saw load and the tolerated
+        # findings that fired. A run that skips a page cannot judge its entry.
+        cls.ambient_pages_visited = set()
+        cls.ambient_expected_fired = set()
+
+    @classmethod
+    def tearDownClass(cls):
+        unused = sorted(entry for entry in EXPECTED_AMBIENT_GLOBALS
+                        if entry[0] in cls.ambient_pages_visited
+                        and entry not in cls.ambient_expected_fired)
+        if unused:
+            raise AssertionError(
+                f"EXPECTED_AMBIENT_GLOBALS entries never fired on a visited page: {unused}. "
+                "The script no longer does this; delete these entries.")
 
     def setUp(self):
         from playwright.sync_api import sync_playwright
@@ -131,12 +174,19 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self._expected_settings_refusal = False
         self.page.on("console", self._record_console_error)
         self.page.on("response", self._record_response_error)
+        self.ambient_globals = []
+        self.page.on("framenavigated", lambda frame: self.ambient_pages_visited.add(
+            urlsplit(frame.url).path))
+        self.page.expose_binding("__phAmbientGlobal", self._record_ambient_global)
+        self.page.add_init_script(AMBIENT_GLOBALS_PROBE)
 
     def tearDown(self):
         self.assertEqual(self.page_errors, [],
                          "no uncaught JavaScript errors on any visited page")
         self.assertEqual(self.console_errors, [],
                          "no console errors or unexpected HTTP errors on any visited page")
+        self.assertEqual(self.ambient_globals, [],
+                         "a page script reached a window global by a bare name")
 
     # -- helpers -------------------------------------------------------
 
@@ -325,6 +375,18 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         for marker in ("Can I slice this?", "Confirm before slicing", "Slice summary"):
             self.assertIn(marker, text)
 
+    def test_ambient_global_probe_sees_every_listed_global(self):
+        # A browser that stops exposing one of these as a configurable own
+        # property would turn the probe off for it without any error.
+        script = "(function(){return [%s];})();" % ",".join(AMBIENT_GLOBALS)
+        self.page.route(self.base + "/ambient-probe", lambda route: route.fulfill(
+            body=f"<!doctype html><script>{script}</script>", content_type="text/html"))
+        self.page.goto(self.base + "/ambient-probe")
+        self.page.evaluate("0")
+        self.assertEqual(sorted(prop for _path, prop, _how, _caller in self.ambient_globals),
+                         sorted(AMBIENT_GLOBALS))
+        self.ambient_globals.clear()
+
     def _chat_view_metrics(self):
         return self.page.evaluate("""() => {
             const rows = document.querySelectorAll('#live-region .chat-log > li');
@@ -473,6 +535,13 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
                 return
             self.console_errors.append(text)
 
+    def _record_ambient_global(self, source, prop, how, caller):
+        path = urlsplit(source["frame"].url).path
+        if (path, prop, how) in EXPECTED_AMBIENT_GLOBALS:
+            self.ambient_expected_fired.add((path, prop, how))
+        else:
+            self.ambient_globals.append((path, prop, how, caller))
+
     def _record_response_error(self, response):
         expected = (self._is_expected_refusal(response.url) and response.status == 400
                     and response.request.method == "POST")
@@ -585,7 +654,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
 
     def test_designs_page_is_one_conversation(self):
         """#1636: one message box starts the design, the reply and the turn's
-        preview land in the thread (the page's own poll reloads into them),
+        preview land in the thread (the page's own poll swaps them in),
         a question's button answers in place, and the next message iterates.
         The design pipeline is doubled as in tests/test_webui_design_workshop.py."""
         from unittest import mock
@@ -616,16 +685,20 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
         self.page.fill("#d-text", "a 40x20 plate with two holes")
         self.page.locator("form.design-composer button[type=submit]").click()
-        # The poll reloads the page once the question is asked.
+        # The poll updates the page once the question is asked.
         question = self.page.locator(".chat-prompt button", has_text="Change it")
         question.wait_for(timeout=30000)
         log = self.page.locator("ol.chat-log")
         self.assertIn("a 40x20 plate with two holes", log.locator(".chat-op").first.inner_text())
         self.assertIn("Design turn 1", log.inner_text())
-        image = log.locator('img[src*="/preview?turn=1"]')
+        preview = 'ol.chat-log img[src*="/preview?turn=1"]'
+        image = self.page.locator(preview)
         self.assertEqual(image.count(), 1)
-        self.assertTrue(self.page.evaluate(
-            "img => img.complete && img.naturalWidth > 0", image.element_handle()))
+        # The question can show before the preview's fetch has finished.
+        self.page.wait_for_function("sel => document.querySelector(sel)?.complete",
+                                    arg=preview, timeout=30000)
+        self.assertGreater(image.evaluate("img => img.naturalWidth"), 0,
+                           "turn 1 preview did not decode")
 
         question.click()
         self.page.locator("ol.chat-log", has_text="Say the change").wait_for(timeout=30000)
@@ -634,6 +707,137 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.page.locator('ol.chat-log img[src*="/preview?turn=2"]').wait_for(timeout=30000)
         self.assertIn("Design turn 2", self.page.locator("ol.chat-log").inner_text())
         self.assertEqual(self.page.locator("form.design-composer").count(), 1)
+
+    def _held_design_turn(self):
+        """Double the design pipeline (one good turn, then its question) and
+        hold the turn until the returned event is set."""
+        from unittest import mock
+
+        from print_handy.bot.handlers import design as design_handler
+        from print_handy.core import design
+        from print_handy.runtime import _config
+
+        sys.path.insert(0, str(ROOT / "tests"))
+        from test_webui_design_workshop import GOOD, _runner, _scripted
+
+        self.settings_data["llm"] = {"chat_url": "http://design.test/v1", "model": "fake",
+                                     "api_key_env": "LLM_API_KEY", "timeout_s": 20}
+        self.settings_data["design"] = {"enabled": True, "model": "fake", "timeout_s": 30,
+                                        "repair_attempts": 1}
+        complete = _scripted([GOOD])
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def held(messages):
+            gate.wait(30)
+            return complete(messages)
+
+        engine = mock.patch.object(design_handler, "_design_engine", lambda cfg, _c:
+                                   design.DesignEngine(cfg["paths"]["cache"], held,
+                                                       cfg=cfg, runner=_runner))
+        for patch in (engine, mock.patch.object(_config, "_override", self.settings_data)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: getattr(self.httpd, "chat_service", None)
+                        and self.httpd.chat_service.close())
+        return gate
+
+    def _start_design_turn(self, text):
+        self.login()
+        self.page.goto(self.base + "/chat?view=design")
+        self.page.fill("#d-text", text)
+        self.page.locator("form.design-composer button[type=submit]").click()
+        self.page.locator("#design-live .chat-working").wait_for(timeout=30000)
+
+    def _fail_one_design_fetch(self, failure, after):
+        """Fail the design view's first in-place page fetch made once
+        ``after()`` is true: ``"500"`` answers it with an error status,
+        ``"abort"`` drops it. Later fetches pass. The event stream is closed
+        (a 204 ends it without a reconnect) so only the page's poll follows
+        the turn. Returns the failures made."""
+        failed = []
+
+        def page_fetch(route):
+            if route.request.resource_type == "fetch" and not failed and after():
+                failed.append(failure)
+                if failure == "abort":
+                    route.abort()
+                else:
+                    route.fulfill(status=500, body="")
+            else:
+                route.continue_()
+
+        self.page.route(lambda url: "/api/v1/events" in url,
+                        lambda route: route.fulfill(status=204))
+        self.page.route(lambda url: url.endswith("/chat?view=design"), page_fetch)
+        return failed
+
+    def _take_injected_errors(self, failure):
+        """The failed fetch is logged like any other; take exactly its lines
+        out of the console errors the teardown checks."""
+        expected = (["Failed to load resource: net::ERR_FAILED"] if failure == "abort" else
+                    [f"HTTP 500: {self.base}/chat?view=design",
+                     "Failed to load resource: the server responded with a status of 500 "
+                     "(Internal Server Error)"])
+        self.assertEqual(sorted(self.console_errors), sorted(expected))
+        self.console_errors.clear()
+
+    def test_design_view_updates_in_place_while_a_turn_runs(self):
+        """#1771: a reply landing in the design view swaps the thread in place.
+        The same document stays, so typed text and focus in the message box
+        survive; a full reload used to wipe them."""
+        gate = self._held_design_turn()
+        self._start_design_turn("a 40x20 plate with two holes")
+        self.page.evaluate("() => { window.keptDocument = true; }")
+        self.page.fill("#d-text", "half typed")
+        self.page.focus("#d-text")
+        gate.set()
+        self.page.locator(".chat-prompt button", has_text="Change it").wait_for(timeout=30000)
+        self.assertIn("Design turn 1", self.page.locator("ol.chat-log").inner_text())
+        self.assertTrue(self.page.evaluate("() => window.keptDocument === true"),
+                        "the page reloaded instead of updating in place")
+        self.assertEqual(self.page.input_value("#d-text"), "half typed")
+        self.assertEqual(self.page.evaluate("() => document.activeElement.id"), "d-text")
+        self.assertEqual(self.page.locator("#d-text-label").inner_text(), "Message")
+
+    def test_design_view_retries_a_failed_page_fetch_while_the_turn_runs(self):
+        """A page fetch that fails after the state changed is tried again on
+        a later poll, so a reply landing mid-turn still shows."""
+        self.settings_data["llm"] = {"chat_url": "http://design.test/v1", "model": "fake",
+                                     "api_key_env": "LLM_API_KEY", "timeout_s": 20}
+        self.settings_data["design"] = {"enabled": True, "model": "fake", "timeout_s": 30}
+        reply = self._held_turns()
+        replied = []
+        failed = self._fail_one_design_fetch("500", after=lambda: bool(replied))
+        self._start_design_turn("a bracket for a shelf")
+        replied.append(True)
+        reply("Still working on the bracket.", "a bracket for a shelf")
+        self.page.locator("#design-live", has_text="Still working on the bracket.").wait_for(
+            timeout=15000)
+        self.assertEqual(failed, ["500"])
+        self.assertEqual(self.page.locator("#design-live .chat-working").count(), 1)
+        self._take_injected_errors("500")
+
+    def test_design_view_shows_the_finished_turn_after_its_page_fetch_failed(self):
+        """The poll does not stop on the state that finishes the turn until
+        that state's page is in, so a failed fetch there is tried again."""
+        gate = self._held_design_turn()
+        finished = []
+
+        def state(route):
+            response = route.fetch()
+            if not response.json().get("pending"):
+                finished.append(True)
+            route.fulfill(response=response)
+
+        self.page.route(lambda url: url.endswith("/chat/state?view=design"), state)
+        failed = self._fail_one_design_fetch("abort", after=lambda: bool(finished))
+        self._start_design_turn("a 40x20 plate with two holes")
+        gate.set()
+        self.page.locator(".chat-prompt button", has_text="Change it").wait_for(timeout=15000)
+        self.assertEqual(failed, ["abort"])
+        self.assertIn("Design turn 1", self.page.locator("ol.chat-log").inner_text())
+        self._take_injected_errors("abort")
 
     def _held_turns(self):
         """Double BotCore.process: a turn asks one question when its text ends

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .. import settings
 from ..bot import health as bot_health
+from ..core import print_name
 from . import access as access_module
 from . import dashboard as dashboard_module
 from . import data as data_module
@@ -81,18 +82,32 @@ def _overall_job(data, *, read=None):
         live = body.get("status") or {}
     except Exception:  # a broken roster or read path is "no job block"
         return None
+    return _active_job(live)
+
+def _active_job(live):
     if live.get("state") in ("printing", "paused") or live.get("filename"):
         return live
     return None
 
+def _dashboard_job(data, dashboard):
+    """``_overall_job`` from the default printer's dashboard card (#2036):
+    the dashboard has just read that printer, so the page reads it once.
+    A dashboard without a default card falls back to the job's own read."""
+    for card in (dashboard or {}).get("cards") or ():
+        if card.get("default"):
+            return _active_job(card.get("live") or {})
+    return _overall_job(data)
+
 def _job_block(job):
     """The overall card's job lines, from a normalized live status dict:
-    the file name, a progress bar with its percent, and a muted line of
-    the parts that exist (state, layers, remaining time)."""
+    the print's readable name (the file name stays on hover, #2039), a
+    progress bar with its percent, and a muted line of the parts that
+    exist (state, layers, remaining time)."""
     esc = html.escape
     parts = []
     if job.get("filename"):
-        parts.append(f'<p class="job-line">{esc(str(job["filename"]))}</p>')
+        name = print_name.resolve(None, job["filename"])
+        parts.append(f'<p class="job-line" title="{esc(name.original)}">{esc(name.label)}</p>')
     progress = job.get("progress")
     if isinstance(progress, (int, float)) and not isinstance(progress, bool):
         percent = min(100, max(0, round(progress * 100)))
@@ -360,6 +375,10 @@ def status_page(handler):
         handler._redirect("/walkthrough")
         return
     snap = handler.server.snapshot_func()
+    dashboard = dashboard_module.build_dashboard(
+        handler.server.settings_data,
+        status_for=handler.server.printer_status_func,
+        spools_for=handler.server.spools_view_func)
     handler._send(200, render_status_html(
         snap, form_token=handler._form_token(), theme=handler._theme(),
         walkthrough_pending=walkthrough_module.pending(handler.server.settings_data),
@@ -367,11 +386,8 @@ def status_page(handler):
         open_reason=getattr(handler.server.access, "open_reason", ""),
         credential_ignored=getattr(handler.server.access, "credential_ignored", False),
         loopback=_is_loopback(handler.server.bind_host),
-        job=_overall_job(handler.server.settings_data),
-        dashboard=dashboard_module.build_dashboard(
-            handler.server.settings_data,
-            status_for=handler.server.printer_status_func,
-            spools_for=handler.server.spools_view_func),
+        job=_dashboard_job(handler.server.settings_data, dashboard),
+        dashboard=dashboard,
         nav=data_module.nav_for(handler.server.settings_data)
         if (data_module.data_enabled(handler.server.settings_data)
             or data_module.wrapped_enabled(handler.server.settings_data))

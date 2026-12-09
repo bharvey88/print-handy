@@ -11,6 +11,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from ..core import print_name
 from . import _config
 
 _HASH = re.compile(r"[0-9a-f]{32,}", re.I)
@@ -290,6 +291,12 @@ def plates_of(job):
 
 
 def _title(job):
+    """The job's readable name for chat: its title, else its downloaded file's name (#2039)."""
+    return print_name.chat_label(job.get("title"), job.get("downloaded_file"))
+
+
+def _payload_model(job):
+    """The ``model`` value machine consumers (Home Assistant) read: the pre-#2039 shape, no chat escaping."""
     if job.get("title"):
         return safe_label(job["title"])
     return safe_label(Path(str(job.get("downloaded_file") or "")).stem, "Print")
@@ -430,13 +437,17 @@ def announcement_printer_name(job=None):
 
 def format_confirmed_print(*, model, parts=(), plate=None, slot=None, color=None, material=None,
                            filament_g=None, seconds=None, finish=None, kind="started", plates_total=None,
-                           print_number=None, position_noun="Slot", printer_name=None, filaments=None):
+                           print_number=None, position_noun="Slot", printer_name=None, filaments=None,
+                           chat=True):
     """Human readable, hash free message for one print event.
 
     ``filaments`` (a multi-slot plate's per-slot rows from plates_of) replaces
-    the single slot line with one line per slot.
+    the single slot line with one line per slot. ``chat=False`` leaves the
+    name without chat escaping, for the MQTT/ntfy copy.
     """
-    details = [f"{VERBS.get(kind, VERBS['started'])}: {safe_label(model)}"]
+    # ``model`` is already a resolved name (_title); only make it inert for chat.
+    shown = " ".join(str(model or "").split()) or print_name.UNTITLED
+    details = [f"{VERBS.get(kind, VERBS['started'])}: {print_name.chat_safe(shown) if chat else shown}"]
     if print_number:
         details.append(f"Print #{print_number}")
     pieces = [safe_label(part) for part in parts if str(part or "").strip()]
@@ -471,7 +482,7 @@ def plate_payload(kind, filename, archive=None, context_path=None):
         return None
     row = plate or {}
     return {
-        "model": _title(job),
+        "model": _payload_model(job),
         "plate": row.get("plate"),
         "parts": list(row.get("parts") or []),
         "slot": row.get("slot"),
@@ -535,30 +546,37 @@ def format_event(kind, filename, now=None, archive=None, context_path=None, extr
     """
     job, plate = find_job(filename, archive, context_path)
     printer_name = announcement_printer_name(job)
-    if not job:
-        message = f"{VERBS.get(kind, VERBS['started'])}: {safe_label(filename)}"
-        if printer_name:
-            message += f"\nPrinter: {printer_name}"
-    else:
-        seconds = (plate or {}).get("seconds")
-        total = len(job.get("derived_plates") or []) or None
-        message = format_confirmed_print(
-            model=_title(job), parts=(plate or {}).get("parts") or (), plate=(plate or {}).get("plate"),
-            slot=(plate or {}).get("slot"), color=(plate or {}).get("color"),
-            material=(plate or {}).get("material"), filament_g=(plate or {}).get("filament_g"),
-            filaments=(plate or {}).get("filaments"),
-            seconds=seconds, finish=finish_text(seconds, now) if kind == "started" else None,
-            kind=kind, plates_total=total, print_number=_print_number(job),
-            position_noun=_position_noun(job), printer_name=printer_name)
-    if extra:
-        message += "\n" + scrub(extra)
-    message = scrub(message)
+
+    def build(chat):
+        # Chat escaping is for chat posts only; the MQTT/ntfy copy gets the plain name.
+        if not job:
+            name = print_name.label(None, filename)
+            message = f"{VERBS.get(kind, VERBS['started'])}: {print_name.chat_safe(name) if chat else name}"
+            if printer_name:
+                message += f"\nPrinter: {printer_name}"
+        else:
+            seconds = (plate or {}).get("seconds")
+            total = len(job.get("derived_plates") or []) or None
+            message = format_confirmed_print(
+                model=print_name.label(job.get("title"), job.get("downloaded_file")),
+                parts=(plate or {}).get("parts") or (), plate=(plate or {}).get("plate"),
+                slot=(plate or {}).get("slot"), color=(plate or {}).get("color"),
+                material=(plate or {}).get("material"), filament_g=(plate or {}).get("filament_g"),
+                filaments=(plate or {}).get("filaments"),
+                seconds=seconds, finish=finish_text(seconds, now) if kind == "started" else None,
+                kind=kind, plates_total=total, print_number=_print_number(job),
+                position_noun=_position_noun(job), printer_name=printer_name, chat=chat)
+        if extra:
+            message += "\n" + scrub(extra)
+        return scrub(message)
+
+    message = build(chat=True)
     if emit:
         try:
             from ..notify import emit_queued, event_for
             name = event_for(kind, extra)
             if name:
-                emit_queued(name, message)
+                emit_queued(name, build(chat=False))
         except Exception:
             __import__("logging").getLogger(__name__).warning("Suppressed exception in best-effort runtime operation", exc_info=True)
     # No mention is appended here, for any kind (#1095): the notify emit

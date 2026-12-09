@@ -1,0 +1,178 @@
+"""Ticked tracker boxes cite a test that exists in the tree, or an evidence: note."""
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check_tracker_evidence.py"
+_spec = importlib.util.spec_from_file_location("tracker_evidence", SCRIPT)
+assert _spec is not None and _spec.loader is not None
+tracker = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(tracker)
+
+# Importing this file would stop the run: the checker must only parse it.
+SAMPLE = textwrap.dedent("""\
+    raise SystemExit("test code was imported")
+
+
+    def test_route():
+        pass
+
+
+    class RouteTests:
+        def test_page(self):
+            pass
+
+
+    class PhoneRouteTests(RouteTests):
+        pass
+
+
+    if True:
+        async def test_stream():
+            pass
+    """)
+
+CLEAN = textwrap.dedent("""\
+    ### Acceptance criteria
+    - [x] Route answers. (done: #1; `tests/test_sample.py::test_route`)
+    - [x] Page renders. tests/test_sample.py::RouteTests::test_page
+    - [x] Phone page renders. tests/test_sample.py::PhoneRouteTests::test_page[375]
+    - [x] Stream opens. tests/test_sample.py::test_stream
+    - [x] Real-device pass. evidence: live check in #1082
+    - [ ] Not done yet, no citation needed.
+    ### Before submitting
+    - [x] I searched existing issues.
+    """)
+
+
+class TrackerEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name).resolve()
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "test_sample.py").write_text(SAMPLE, encoding="utf-8")
+
+    def check(self, body):
+        return tracker.check(self.root, body)
+
+    def test_a_clean_body_has_no_problems(self):
+        lines, counts = self.check(CLEAN)
+        self.assertEqual([], lines)
+        # The form's own checkbox answer is not a tracker item.
+        self.assertEqual({"ticked": 5, "cited": 5, "flagged": 0, "problems": 0, "unticked": 1}, counts)
+
+    def test_a_ticked_box_with_no_citation_is_reported(self):
+        body = "## Phase 1\n- [x] Fixture starts with one call. (done: #1783)\n"
+        lines, counts = self.check(body)
+        self.assertEqual(1, len(lines))
+        self.assertTrue(lines[0].startswith("line 2 (Phase 1): no citation: 'Fixture starts"), lines)
+        self.assertEqual((1, 0, 1), (counts["ticked"], counts["cited"], counts["problems"]))
+
+    def test_a_bare_test_file_is_not_a_citation(self):
+        lines, counts = self.check("- [x] Tokens exist. (done: #2004; `tests/test_sample.py` guards them)\n")
+        self.assertEqual(1, len(lines))
+        self.assertIn("no citation (names tests/test_sample.py but no test in it)", lines[0])
+        self.assertEqual(0, counts["cited"])
+
+    def test_a_cited_file_missing_from_the_tree_is_reported(self):
+        lines, counts = self.check("- [x] Audit runs. tests/test_gone.py::test_audit\n")
+        self.assertEqual(["line 1: cites tests/test_gone.py, which is not in this tree."], lines)
+        self.assertEqual(1, counts["cited"])
+
+    def test_a_cited_file_outside_the_tree_is_reported(self):
+        lines, _ = self.check("- [x] Escapes. tests/../../test_sample.py::test_route\n")
+        self.assertEqual(["line 1: cites tests/../../test_sample.py, which is not in this tree."], lines)
+
+    def test_a_cited_name_the_file_does_not_define_is_reported(self):
+        body = ("- [x] Missing. tests/test_sample.py::test_missing\n"
+                "- [x] Wrong class. tests/test_sample.py::OtherTests::test_page\n"
+                "- [x] Not a class. tests/test_sample.py::test_route::test_page\n")
+        lines, counts = self.check(body)
+        self.assertEqual([
+            "line 1: cites tests/test_sample.py::test_missing, which tests/test_sample.py does not define.",
+            "line 2: cites tests/test_sample.py::OtherTests::test_page, which tests/test_sample.py does not define.",
+            "line 3: cites tests/test_sample.py::test_route::test_page, which tests/test_sample.py does not define.",
+        ], lines)
+        self.assertEqual(3, counts["cited"])
+
+    def test_a_method_cited_without_its_class_names_the_pytest_id(self):
+        lines, _ = self.check("- [x] Page. tests/test_sample.py::test_page\n")
+        self.assertEqual(1, len(lines))
+        # Two classes define it (one by inheritance), so no single id is suggested.
+        self.assertTrue(lines[0].endswith("which tests/test_sample.py does not define."), lines)
+        (self.root / "tests" / "test_one.py").write_text("class OneTests:\n    def test_x(self):\n        pass\n",
+                                                          encoding="utf-8")
+        lines, _ = self.check("- [x] X. tests/test_one.py::test_x\n")
+        self.assertEqual(["line 1: cites tests/test_one.py::test_x, which tests/test_one.py does not define "
+                          "(pytest's id is tests/test_one.py::OneTests::test_x)."], lines)
+
+    def test_comments_and_code_fences_are_skipped_and_line_numbers_kept(self):
+        body = "<!--\n- [x] hidden\n-->\n```\n- [x] example\n```\n- [x] Visible.\n"
+        lines, counts = self.check(body)
+        self.assertEqual(1, counts["ticked"])
+        self.assertTrue(lines[0].startswith("line 7: no citation"), lines)
+
+    def test_tilde_fences_are_skipped_and_line_numbers_kept(self):
+        lines, counts = self.check("~~~\n- [x] example\n~~~\n- [x] Visible.\n")
+        self.assertEqual(1, counts["ticked"])
+        self.assertTrue(lines[0].startswith("line 4: no citation"), lines)
+
+    def test_a_fence_closes_only_with_its_own_character_at_its_length_or_longer(self):
+        # The one real item in each body is "Visible."; every other box is inside a fence.
+        bodies = (
+            ("a longer fence holds a shorter one",
+             "````md\n```\n- [x] inner\n```\n- [x] still inside\n````\n- [x] Visible.\n", 7),
+            ("a shorter close does not end it", "~~~~\n~~~\n- [x] inside\n~~~~~\n- [x] Visible.\n", 5),
+            ("the other character does not end it", "```\n~~~\n- [x] inside\n```\n- [x] Visible.\n", 5),
+            ("indented up to three spaces, closed with trailing spaces",
+             "   ~~~ text\r\n- [x] inside\r\n  ~~~  \r\n- [x] Visible.\r\n", 4),
+            ("an unclosed fence runs to the end", "- [x] Visible.\n```\n- [x] example\n", 1),
+        )
+        for name, body, line in bodies:
+            with self.subTest(name):
+                items, _ = tracker.ticked_items(body)
+                self.assertEqual([(line, "", "Visible.")], items)
+
+    def run_main(self, argv, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            status = tracker.main([*argv, "--root", str(self.root)])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_exit_status_summary_and_inputs(self):
+        bad = "- [x] Uncited.\n- [ ] Open.\n"
+        status, out, _ = self.run_main([], stdin=bad)
+        self.assertEqual(1, status)
+        self.assertIn("Tracker evidence: 1 ticked, 0 cited, 1 problem(s) on 1 ticked item(s); 1 unticked.", out)
+        self.assertEqual(0, self.run_main(["--report-only"], stdin=bad)[0])
+        self.assertEqual(0, self.run_main(["-"], stdin=CLEAN)[0])
+        body_file = self.root / "body.md"
+        body_file.write_text(bad, encoding="utf-8")
+        self.assertEqual(1, self.run_main([str(body_file)])[0])
+        metadata = self.root / "issue.json"
+        metadata.write_text(json.dumps({"body": CLEAN}), encoding="utf-8")
+        status, out, _ = self.run_main(["--metadata", str(metadata)])
+        self.assertEqual(0, status)
+        self.assertIn("5 ticked, 5 cited, 0 problem(s)", out)
+        self.assertEqual(1, self.run_main(["--metadata", "-"], stdin=json.dumps({"body": bad}))[0])
+
+    def test_an_unreadable_body_exits_2_even_when_report_only(self):
+        # A broken gh call in a workflow must not read as a clean tracker.
+        for argv, stdin in ((["--metadata", "-"], "not json"), (["--metadata", "-"], "{}"),
+                            ([str(self.root / "missing.md")], ""), (["--report-only", "--metadata", "-"], "[]")):
+            status, out, err = self.run_main(argv, stdin=stdin)
+            self.assertEqual(2, status, argv)
+            self.assertIn("could not read the issue body", err)
+            self.assertEqual("", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

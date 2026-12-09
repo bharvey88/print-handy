@@ -180,7 +180,7 @@ def _status(state="printing", **over):
 
 def test_print_status_text_has_state_progress_time_layer_and_temps():
     text = print_status.status_text(_status(), "Garage AD5X")
-    assert "printing" in text and "benchy.gcode" in text
+    assert "printing" in text and "Print: benchy\n" in text
     assert "42% done" in text and "layer 42/100" in text
     assert "left" in text  # estimated from progress + duration
     assert "Nozzle 210°C" in text and "Bed 60°C" in text
@@ -554,7 +554,7 @@ def test_print_status_names_a_job_change_seen_after_the_send(cfg):
             mock.patch.object(printer_control.PrinterControl, "cancel", return_value=(True, "Stopped.")):
         run(_press_stop_then_confirm(core, discord)())
     reply = next(text for text in discord.sent if text.startswith("Stopped."))
-    assert "different print of benchy.gcode" in reply and "Check the printer" in reply
+    assert "different print of benchy than" in reply and "Check the printer" in reply
 
     discord, core = make(cfg, auto=False)
     done = _status(state="cancelled", job_id="")
@@ -563,3 +563,26 @@ def test_print_status_names_a_job_change_seen_after_the_send(cfg):
             mock.patch.object(printer_control.PrinterControl, "cancel", return_value=(True, "Stopped.")):
         run(_press_stop_then_confirm(core, discord)())
     assert "Stopped." in discord.sent and not any("different print" in t for t in discord.sent)
+
+
+def test_print_status_shows_a_readable_name_and_stops_the_exact_file(cfg):
+    """#2039: the status line and both questions name the print readably, and
+    Stop still goes to the printer with the exact hashed file name it reported."""
+    from print_handy import printer_control
+    raw = "Bag-Clip_plate_1_" + "ab12" * 16 + ".gcode"
+    sent_to_printer = []
+
+    def fake_cancel(self, filename, **kw):
+        sent_to_printer.append(filename)
+        return True, "Stopped."
+
+    discord, core = make(cfg, auto=False)
+    with mock.patch.object(print_stop, "status", return_value=_status(filename=raw)), \
+            mock.patch.object(printer_control.PrinterControl, "cancel", fake_cancel):
+        run(_press_stop_then_confirm(core, discord)())
+    assert sent_to_printer == [raw]
+    shown = "\n".join(discord.sent + [q["question"] for q in discord.questions])
+    assert "Print: Bag-Clip · Plate 1" in shown
+    assert "Pause or stop Bag-Clip · Plate 1?" in shown
+    assert "Stop Bag-Clip · Plate 1? It cannot be resumed from here." in shown
+    assert "ab12ab12" not in shown and ".gcode" not in shown
