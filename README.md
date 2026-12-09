@@ -86,8 +86,8 @@ Three ways in: Docker (right here), [Unraid](#unraid) or the [Home Assistant add
 
 ```bash
 mkdir print-handy && cd print-handy
-curl -fLO https://raw.githubusercontent.com/catduckgnaf/print-handy/2.3.5/docker-compose.yml
-curl -fL https://raw.githubusercontent.com/catduckgnaf/print-handy/2.3.5/.env.example -o .env
+curl -fLO https://raw.githubusercontent.com/catduckgnaf/print-handy/2.3.8/docker-compose.yml
+curl -fL https://raw.githubusercontent.com/catduckgnaf/print-handy/2.3.8/.env.example -o .env
 ```
 
 Edit `.env` and fill in three things:
