@@ -100,11 +100,12 @@ until `apply` at the review step.
    [Connecting a login-token site from chat](PROJECT-REFERENCE.md#connecting-a-login-token-site-from-chat).)
    Where the connection needs one, the step names
    the environment variable to store it in; a per-printer name for Bambu Lab
-   (`BAMBU_LAN_PASSWORD_<ID>`) and PrusaLink (`PRUSA_LINK_API_KEY_<ID>`), so each printer
-   keeps its own secret, and you reply `stored` when it is saved in the `.env`, exactly
-   like the token step in setup. OctoPrint and stock FlashForge use one shared variable
-   name today (`OCTOPRINT_API_KEY`, `AD5X_SERIAL`/`AD5X_CHECK_CODE`); when a second printer
-   of those kinds is added, the step says plainly that both printers must share it.
+   (`BAMBU_LAN_PASSWORD_<ID>`), PrusaLink (`PRUSA_LINK_API_KEY_<ID>`), OctoPrint
+   (`OCTOPRINT_API_KEY_<ID>`) and stock FlashForge (`AD5X_SERIAL_<ID>` and
+   `AD5X_CHECK_CODE_<ID>`), so each printer keeps its own secret, and you reply `stored`
+   when it is saved in the `.env`, exactly like the token step in setup. A printer set up
+   before per-printer names keeps reading the shared name (`OCTOPRINT_API_KEY`,
+   `AD5X_SERIAL`/`AD5X_CHECK_CODE`) unchanged.
 5. **Live connection test**: before anything is saved, the flow tests the real connection
    with the lightest proof the printer's kind offers (a Moonraker info read, a Bambu state
    snapshot, the SDCP status read that also discovers the printer's board id, and so on).

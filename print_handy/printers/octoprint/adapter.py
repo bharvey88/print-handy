@@ -63,7 +63,14 @@ class OctoPrintAdapter(KlipperAdapter):
         return guard.gcode_problems(text, self, state=state)
 
     def client(self):
-        return OctoPrintClient(self.config['services'].get('octoprint_url', ''), os.environ.get('OCTOPRINT_API_KEY', ''))
+        services = self.config['services']
+        url = services.get('octoprint_url', '')
+        # This printer's own key variable (#2036), the shared name when the entry names none.
+        name = str(services.get('octoprint_api_key_env') or 'OCTOPRINT_API_KEY')
+        key = os.environ.get(name, '')
+        if url and not key:
+            raise OctoPrintError(f'{self.display_name}: OctoPrint API key is required; set {name} in the environment')
+        return OctoPrintClient(url, key)
 
     def send_gcode(self, lines):
         """Send raw G-code lines through the client's printer-command path.

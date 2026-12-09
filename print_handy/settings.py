@@ -43,6 +43,7 @@ _YAML_ERRORS = (yaml.YAMLError,)
 from functools import lru_cache
 from pathlib import Path
 
+from . import logs
 from . import printers as printer_registry
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -100,7 +101,7 @@ OPTIONAL_KEYS = {("printer", "nozzle_type"): str, ("printer", "tool_count"): int
                  ("spool", "accounting"): str,
                  ("spool", "low_days"): int,
                  ("spool", "days_on_hand"): int,
-                 ("services", "octoprint_url"): str,
+                 ("services", "octoprint_url"): str, ("services", "octoprint_api_key_env"): str,
                  ("bambu", "lan_host"): str, ("bambu", "lan_serial"): str,
                  ("bambu", "lan_access_code_env"): str,
                  ("bambu", "start_confirm_s"): int,
@@ -126,7 +127,8 @@ OPTIONAL_KEYS = {("printer", "nozzle_type"): str, ("printer", "tool_count"): int
                  ("live_stream", "fps"): int, ("live_stream", "max_bitrate_kbps"): int,
                  ("live_stream", "encoder"): str, ("live_stream", "empty_timeout_s"): int,
                  ("live_stream", "activity_origin"): str,
-                 ("flashforge_stock", "host"): str,
+                 ("flashforge_stock", "host"): str, ("flashforge_stock", "serial_env"): str,
+                 ("flashforge_stock", "check_code_env"): str,
                  ("notify", "mqtt_enabled"): bool, ("notify", "mqtt_host"): str,
                  ("notify", "mqtt_port"): int, ("notify", "mqtt_topic"): str,
                  ("notify", "mqtt_username"): str, ("notify", "mqtt_roast"): bool,
@@ -169,8 +171,9 @@ PURGE_TOWER_CHOICES = ("auto", "on", "off")
 # other three [services] URLs: it is a settable legacy [services] key today, and omitting it would
 # make a config with an explicit websocket URL inexpressible in the roster shape.
 PRINTER_ENTRY_STR_KEYS = ("name", "moonraker_url", "moonraker_ws_url", "octoprint_url",
-                          "camera_snapshot_url", "lan_host", "lan_serial", "lan_access_code_env",
-                          "link_host", "api_key_env", "host", "nozzle_type", "build_plate",
+                          "octoprint_api_key_env", "camera_snapshot_url", "lan_host", "lan_serial",
+                          "lan_access_code_env", "link_host", "api_key_env", "host", "serial_env",
+                          "check_code_env", "nozzle_type", "build_plate",
                           "spoolman_url", "spoolman_accounting")
 # [spool] accounting and an entry's spoolman_accounting (#1536): who counts
 # filament usage for a printer. "" and "auto" decide from the printer's
@@ -191,6 +194,10 @@ PRINTER_ENTRY_KEYS = frozenset({"id", "model", "chat_id",
                                 *PRINTER_ENTRY_GEOMETRY_KEYS, *PRINTER_ENTRY_LIST_KEYS})
 PRINTER_ENTRY_ENV_TYPES = {key: str for key in ("chat_id", *PRINTER_ENTRY_STR_KEYS)}
 PRINTER_ENTRY_ENV_TYPES.update({key: int for key in PRINTER_ENTRY_INT_KEYS})
+# Entry keys whose value names the environment variable holding a printer secret;
+# load() hands those names to the log redactor (#2036).
+PRINTER_SECRET_ENV_KEYS = ("lan_access_code_env", "api_key_env", "octoprint_api_key_env",
+                           "serial_env", "check_code_env")
 PRINTER_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DEFAULT_MATERIAL_TEMPS = {
     "PLA": {"nozzle": 210, "bed": 60}, "PETG": {"nozzle": 240, "bed": 85},
@@ -738,8 +745,10 @@ def _validate_bambu_lan(data, model):
 def _validate_stock_lan(data, model):
     """[flashforge_stock] host: a plain IP or hostname, and only on the stock model.
 
-    The serial and check code are never settings. They stay in AD5X_SERIAL and
-    AD5X_CHECK_CODE, the same environment variables the ZMod /detail reader uses.
+    The serial and check code are never settings: serial_env and check_code_env
+    name the environment variables that hold them (#2036), so two stock printers
+    can carry their own pair. The defaults are AD5X_SERIAL and AD5X_CHECK_CODE,
+    the names the ZMod /detail reader uses.
     """
     section = data.setdefault("flashforge_stock", {})
     host = str(section.setdefault("host", "") or "").strip()
@@ -748,6 +757,24 @@ def _validate_stock_lan(data, model):
     if host and not re.fullmatch(r"[A-Za-z0-9._-]+", host):
         raise SettingsError(f"[flashforge_stock] host must be a plain IP address or hostname without scheme or port, got {host!r}")
     section["host"] = host
+    for key, default in (("serial_env", "AD5X_SERIAL"), ("check_code_env", "AD5X_CHECK_CODE")):
+        env_name = str(section.get(key) or default)
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env_name):
+            raise SettingsError(f"[flashforge_stock] {key} must be an environment variable name, got {env_name!r}")
+        section[key] = env_name
+
+
+def _validate_octoprint_key_env(services):
+    """[services] octoprint_api_key_env (#2036): the environment variable holding this
+    printer's OctoPrint API key. Unset means the shared OCTOPRINT_API_KEY, and the key
+    stays absent like octoprint_url, so a legacy [services] view is unchanged."""
+    env_name = str(services.get("octoprint_api_key_env") or "")
+    if not env_name:
+        services.pop("octoprint_api_key_env", None)
+        return
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env_name):
+        raise SettingsError(f"[services] octoprint_api_key_env must be an environment variable name, got {env_name!r}")
+    services["octoprint_api_key_env"] = env_name
 
 
 def _validate_prusa_link(data, model):
@@ -943,10 +970,11 @@ def _project_entry(data, stub):
         services[key] = stub.get(key, "")
     # octoprint_url is an optional key, absent from the defaults tree: the legacy view only
     # carries it when it is set, so the projection must not invent it for an entry without one.
-    if "octoprint_url" in stub:
-        services["octoprint_url"] = stub["octoprint_url"]
-    else:
-        services.pop("octoprint_url", None)
+    for key in ("octoprint_url", "octoprint_api_key_env"):
+        if key in stub:
+            services[key] = stub[key]
+        else:
+            services.pop(key, None)
     bambu = data.setdefault("bambu", {})
     bambu["lan_host"], bambu["lan_serial"] = stub.get("lan_host", ""), stub.get("lan_serial", "")
     for key in ("lan_access_code_env", "start_confirm_s"):
@@ -962,7 +990,13 @@ def _project_entry(data, stub):
         prusa.pop("api_key_env", None)
     host = stub.get("host", "")
     data.setdefault("elegoo_sdcp", {})["host"] = host if model.vendor.key == "elegoo_sdcp" else ""
-    data.setdefault("flashforge_stock", {})["host"] = host if model.vendor.key == "flashforge_stock" else ""
+    stock = data.setdefault("flashforge_stock", {})
+    stock["host"] = host if model.vendor.key == "flashforge_stock" else ""
+    for key in ("serial_env", "check_code_env"):
+        if key in stub:
+            stock[key] = stub[key]
+        else:
+            stock.pop(key, None)
     # Per-printer Spoolman (#1536): Spoolman stays the one shared inventory
     # unless this entry names its own (outside) instance; the entry's
     # accounting choice projects into [spool] accounting the same way.
@@ -983,6 +1017,7 @@ def _capture_entry(data, stub):
     model = printer_registry.MODELS[data["printer"]["model"]]
     printer, services = data["printer"], data["services"]
     bambu, prusa = data.get("bambu", {}), data.get("prusa", {})
+    stock = data.get("flashforge_stock", {})
     if model.vendor.key == "elegoo_sdcp":
         host = data.get("elegoo_sdcp", {}).get("host", "")
     elif model.vendor.key == "flashforge_stock":
@@ -997,6 +1032,7 @@ def _capture_entry(data, stub):
         "moonraker_url": services.get("moonraker_url", ""),
         "moonraker_ws_url": services.get("moonraker_ws_url", ""),
         "octoprint_url": services.get("octoprint_url", ""),
+        "octoprint_api_key_env": services.get("octoprint_api_key_env") or "OCTOPRINT_API_KEY",
         "camera_snapshot_url": services.get("camera_snapshot_url", ""),
         "lan_host": bambu.get("lan_host", ""),
         "lan_serial": bambu.get("lan_serial", ""),
@@ -1005,6 +1041,8 @@ def _capture_entry(data, stub):
         "link_host": prusa.get("link_host", ""),
         "api_key_env": prusa.get("api_key_env", "PRUSA_LINK_API_KEY"),
         "host": host,
+        "serial_env": stock.get("serial_env", "AD5X_SERIAL"),
+        "check_code_env": stock.get("check_code_env", "AD5X_CHECK_CODE"),
         "spoolman_url": services.get("spoolman_url", ""),
         "spoolman_accounting": str((data.get("spool") or {}).get("accounting") or "").strip().lower(),
     }
@@ -1085,6 +1123,11 @@ def _validate_entry(stub):
             scratch["bambu"][key] = stub[key]
     if "api_key_env" in stub:
         scratch["prusa"]["api_key_env"] = stub["api_key_env"]
+    if "octoprint_api_key_env" in stub:
+        scratch["services"]["octoprint_api_key_env"] = stub["octoprint_api_key_env"]
+    for key in ("serial_env", "check_code_env"):
+        if key in stub:
+            scratch["flashforge_stock"][key] = stub[key]
     # Seed the scratch printer from the model's own defaults before the
     # stub's explicit values: the default entry gets nozzle_type /
     # tool_count from the defaults merge in load(), and a non-default
@@ -1106,6 +1149,7 @@ def _validate_entry(stub):
             raise SettingsError(f"spoolman_accounting must be one of auto, print_handy or printer, "
                                 f"got {stub.get('spoolman_accounting')!r}")
         _check_connection_urls(scratch["services"], model)
+        _validate_octoprint_key_env(scratch["services"])
         _validate_bambu_lan(scratch, model)
         _validate_stock_lan(scratch, model)
         _validate_prusa_link(scratch, model)
@@ -1135,7 +1179,10 @@ _MIXED_ENV_NAMES = ("PRINT_HANDY__PRINTER__MODEL", "PRINT_HANDY__PRINTER__NAME",
                     "PRINT_HANDY__PRUSA__LINK_HOST", "PRINT_HANDY__ELEGOO_SDCP__HOST",
                     "PRINT_HANDY__FLASHFORGE_STOCK__HOST")
 _MIXED_ENV_DEFAULTED = (("PRINT_HANDY__BAMBU__LAN_ACCESS_CODE_ENV", "BAMBU_LAN_PASSWORD"),
-                        ("PRINT_HANDY__PRUSA__API_KEY_ENV", "PRUSA_LINK_API_KEY"))
+                        ("PRINT_HANDY__PRUSA__API_KEY_ENV", "PRUSA_LINK_API_KEY"),
+                        ("PRINT_HANDY__SERVICES__OCTOPRINT_API_KEY_ENV", "OCTOPRINT_API_KEY"),
+                        ("PRINT_HANDY__FLASHFORGE_STOCK__SERIAL_ENV", "AD5X_SERIAL"),
+                        ("PRINT_HANDY__FLASHFORGE_STOCK__CHECK_CODE_ENV", "AD5X_CHECK_CODE"))
 
 
 def _legacy_offenders(extra):
@@ -1156,6 +1203,8 @@ def _legacy_offenders(extra):
     for key in ("moonraker_url", "moonraker_ws_url", "octoprint_url", "camera_snapshot_url"):
         if services.get(key):
             offenders.append(f"[services] {key}")
+    if services.get("octoprint_api_key_env") not in (None, "", "OCTOPRINT_API_KEY"):
+        offenders.append("[services] octoprint_api_key_env")
     bambu = section("bambu")
     for key in ("lan_host", "lan_serial"):
         if bambu.get(key):
@@ -1171,8 +1220,12 @@ def _legacy_offenders(extra):
         offenders.append("[prusa] api_key_env")
     if section("elegoo_sdcp").get("host"):
         offenders.append("[elegoo_sdcp] host")
-    if section("flashforge_stock").get("host"):
+    stock = section("flashforge_stock")
+    if stock.get("host"):
         offenders.append("[flashforge_stock] host")
+    for key, default in (("serial_env", "AD5X_SERIAL"), ("check_code_env", "AD5X_CHECK_CODE")):
+        if stock.get(key) not in (None, "", default):
+            offenders.append(f"[flashforge_stock] {key}")
     return offenders
 
 
@@ -2340,6 +2393,7 @@ def validate(data):
     services = data["services"]
     _check_service_urls(services)
     _check_connection_urls(services, model)
+    _validate_octoprint_key_env(services)
     _validate_bambu_lan(data, model)
     _validate_zmod_delivery_format(data, model)
     _validate_opencreator_overrides(data, model)
@@ -2508,7 +2562,12 @@ def load(home=None, local=None, environ=None, user=None):
     data = _merge(data, env_layer)
     # layout.spacing fills the gap/margin keys; a key the operator set anywhere wins.
     apply_spacing_preset(data, _explicit_keys(home_data, extra, env_layer))
-    return validate(data)
+    data = validate(data)
+    # A legacy single-printer config has one entry too, captured from its [services] and
+    # [flashforge_stock] sections, so its custom variable names are registered here as well.
+    logs.add_secret_env_names(entry.get(key) for entry in data["printers"]
+                              for key in PRINTER_SECRET_ENV_KEYS)
+    return data
 
 
 _override = None

@@ -287,7 +287,7 @@ class OverrideTests(unittest.TestCase):
             "orca": {"templates", "command"},
             "bambu": {"command", "lan_host", "lan_serial", "lan_access_code_env", "start_confirm_s"},
             "slicer": {"flash_studio_path", "parallel_preview"},
-            "flashforge_stock": {"host"},
+            "flashforge_stock": {"host", "serial_env", "check_code_env"},
             "prusa": {"link_host", "api_key_env"},
             "elegoo_sdcp": {"host"},
             "paths": {"state_home", "archive", "records_vault", "cache", "ffmpeg",

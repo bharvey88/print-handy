@@ -5,8 +5,9 @@ Adding goes through :func:`print_handy.roster_write.add_printer`, the same
 writer guided onboarding uses: the candidate file is validated by the real
 settings loader, the previous file is backed up, the write is atomic, and
 an existing printer is never dropped. Secrets (a Bambu access code, a
-PrusaLink API key) are never typed here; the entry names the environment
-variable that carries them, as onboarding does.
+PrusaLink or OctoPrint API key, a stock Flashforge serial and check code)
+are never typed here; the entry names the environment variable that
+carries them, as onboarding does.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .. import printers
-from ..bot.guided import _bambu_env_name, _prusa_env_name
+from ..bot.guided import _bambu_env_name, _octoprint_env_name, _prusa_env_name, _stock_env_names
 from ..core import print_name
 from . import shell
 from .pages import CSRF_FIELD
@@ -58,6 +59,10 @@ def build_entry(form, roster):
             entry["lan_access_code_env"] = _bambu_env_name(pid)
         elif conn == "prusalink":
             entry["api_key_env"] = _prusa_env_name(pid)
+        elif conn == "octoprint":
+            entry["octoprint_api_key_env"] = _octoprint_env_name(pid)
+        elif conn == "flashforge_stock":
+            entry["serial_env"], entry["check_code_env"] = _stock_env_names(pid)
     return entry, None
 
 
@@ -127,10 +132,13 @@ def add(form, roster, *, environ=None):
             return False, ("Could not save activation state. The previous settings were restored. "
                            "Nothing was restarted.")
     secret = ""
-    for key in ("lan_access_code_env", "api_key_env"):
-        if entry.get(key):
-            secret = (f" Put its secret in the environment variable {entry[key]} "
-                      "before restarting.")
+    names = [entry[key] for key in ("lan_access_code_env", "api_key_env", "octoprint_api_key_env",
+                                    "serial_env", "check_code_env") if entry.get(key)]
+    if len(names) == 1:
+        secret = f" Put its secret in the environment variable {names[0]} before restarting."
+    elif names:
+        secret = (f" Put its secrets in the environment variables {' and '.join(names)} "
+                  "before restarting.")
     layer = ""
     if result.get("stripped_keys"):
         names = ", ".join(result["stripped_keys"])
