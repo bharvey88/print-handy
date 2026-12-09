@@ -6304,7 +6304,8 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
             try:
                 print_next.record_start_message(
                     remote, message_id, chat_id=str(source.chat_id),
-                    thread_id=str(source.thread_id) if getattr(source, 'thread_id', None) else None)
+                    thread_id=str(source.thread_id) if getattr(source, 'thread_id', None) else None,
+                    printer_id=printer_id)
             except OSError:
                 logger.debug("Best-effort recovery from OSError", exc_info=True)
         return {'action': 'skip', 'reason': 'sliced and start handled by button flow'}
