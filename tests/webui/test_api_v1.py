@@ -158,7 +158,10 @@ def _assert_shape(payload, schema, where):
         if kind == NUMBER:
             ok = isinstance(value, (int, float)) and not isinstance(value, bool)
         else:
-            ok = isinstance(value, kind)
+            # bool is a subclass of int: only a bool entry takes true/false.
+            kinds = kind if isinstance(kind, tuple) else (kind,)
+            ok = isinstance(value, kind) and (
+                bool in kinds or not isinstance(value, bool))
         assert ok, f"{where}.{key}: {type(value).__name__} is not {kind}"
 
 
@@ -193,6 +196,19 @@ def _assert_no_credential_keys(payload, where):
         lowered = key.lower()
         assert not any(word in lowered for word in CREDENTIAL_WORDS), f"{where}: {key}"
         assert not lowered.endswith("_env"), f"{where}: {key}"
+
+
+@pytest.mark.parametrize(("value", "kind"), [
+    (True, int), (False, int), (True, (int, type(None))), (True, NUMBER)])
+def test_the_shape_check_refuses_a_boolean_where_a_number_belongs(value, kind):
+    # bool is a subclass of int: a count that regressed to true must not pass.
+    with pytest.raises(AssertionError):
+        _assert_shape({"total_prints": value}, {"total_prints": kind}, "data")
+
+
+def test_the_shape_check_still_takes_a_boolean_field_and_an_int_field():
+    _assert_shape({"ok": True, "total_prints": 0, "year": None},
+                  {"ok": bool, "total_prints": int, "year": (int, type(None))}, "data")
 
 
 def test_the_index_lists_every_v1_read_and_each_one_answers(api):
