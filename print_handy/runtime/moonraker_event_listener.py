@@ -4204,6 +4204,12 @@ class Listener:
         # Only this printer's claims (#2036): read on this idle printer, every sibling's
         # start looked abandoned a minute after its card posted.
         claims = claimed_start_filenames()
+
+        def owns_claim(filename):
+            # Re-read after each printer query: the claim may have been released or
+            # re-claimed by another printer while this listener awaited status (#2083).
+            return filename in claimed_start_filenames()
+
         self.abandoned_watch.retain(claims)
         for filename in claims:
             try:
