@@ -622,10 +622,14 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         log = self.page.locator("ol.chat-log")
         self.assertIn("a 40x20 plate with two holes", log.locator(".chat-op").first.inner_text())
         self.assertIn("Design turn 1", log.inner_text())
-        image = log.locator('img[src*="/preview?turn=1"]')
+        preview = 'ol.chat-log img[src*="/preview?turn=1"]'
+        image = self.page.locator(preview)
         self.assertEqual(image.count(), 1)
-        self.assertTrue(self.page.evaluate(
-            "img => img.complete && img.naturalWidth > 0", image.element_handle()))
+        # The question can show before the preview's fetch has finished.
+        self.page.wait_for_function("sel => document.querySelector(sel)?.complete",
+                                    arg=preview, timeout=30000)
+        self.assertGreater(image.evaluate("img => img.naturalWidth"), 0,
+                           "turn 1 preview did not decode")
 
         question.click()
         self.page.locator("ol.chat-log", has_text="Say the change").wait_for(timeout=30000)
