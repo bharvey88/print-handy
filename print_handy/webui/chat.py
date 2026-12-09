@@ -26,6 +26,12 @@ REFRESH_SECONDS = 3
 WORKING_TEXT = "Working on it…"
 POLL_FAST_MS = 600     # poll interval right after a message is sent
 POLL_SLOW_MS = 3000    # the interval it backs off to while the turn keeps running
+# Scroll the newest row into view: the last open question, else the last
+# message. The log is one tall element, so scrolling the log itself
+# showed the oldest messages of a long thread (#1771).
+SCROLL_NEWEST = ("var t=document.getElementById('live-region');t=t&&t.lastElementChild;"
+                 "if(t&&t.matches('.chat-log')){t=t.lastElementChild;}"
+                 "if(t){t.scrollIntoView();}")
 # Patch the transcript in place. Only numbers come back from the state
 # route; the fragment is HTML this server already escaped. The composer
 # stays outside #live-region, so typed text and focus survive a reply.
@@ -185,8 +191,6 @@ def render_chat_page(service, *, form_token, notice=None, error=None,
     if pending or prompts:
         seq = entries[-1]["seq"] if entries else 0
         parts.append(poll_script(seq))
-    parts.append('<script>var live=document.getElementById("live-region");'
-                 'if(live&&live.lastElementChild){live.lastElementChild.scrollIntoView();}</script>')
     parts.append(
         '<form method="post" action="/chat" class="chat-composer">'
         f'<input type="hidden" name="_csrf" value="{_esc(form_token)}">'
@@ -225,6 +229,9 @@ def render_chat_page(service, *, form_token, notice=None, error=None,
         '<input id="c-change" name="change" autocomplete="off" '
         'placeholder="make it 5 mm taller"></div>'
         '<button type="submit" class="accent">Upload and edit</button></form>')
+    # Last, once the forms below the thread exist: run earlier, the scroll
+    # stopped short and left the newest message under the pinned composer.
+    parts.append("<script>" + SCROLL_NEWEST + "</script>")
     return shell.page("chat", "".join(parts), path="/chat", theme=theme,
                       heading="Chat", nav=nav)
 
