@@ -9,6 +9,7 @@ before these run, and every status code and page output is unchanged.
 """
 from __future__ import annotations
 
+import functools
 import logging
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -18,6 +19,7 @@ from . import controls as controls_module
 from . import printers_page as printers_page_module
 from . import screen as screen_module
 from . import spools as spools_module
+from . import status as status_module
 
 log = logging.getLogger(__name__)
 
@@ -170,10 +172,25 @@ def printers_page(handler, notice=None, error=None, code=200):
     roster = settings.printers(handler._walkthrough_data())
     live_by_id = {}
     status_for = getattr(handler.server, "printer_status_func", None)
+    # Every printer's status read and screen check run side by side
+    # (#2036), so an unreachable printer costs the page one timeout
+    # rather than one per printer; the cards keep roster order.
+    reads = {}
+    for entry in roster:
+        if status_for is not None:
+            reads["status", entry["id"]] = functools.partial(status_for, entry["id"])
+        if printers_page_module.carries_screen(entry):
+            reads["screen", entry["id"]] = functools.partial(screen_for, entry["id"])
+    outcomes = dict(zip(reads, status_module.read_each(reads.values()), strict=True))
+
+    def read_screen(printer_id):
+        outcome = outcomes.get(("screen", printer_id))
+        return screen_for(printer_id) if outcome is None else status_module.settled(outcome)
+
     if status_for is not None:
         for entry in roster:
             try:
-                _code, body = status_for(entry["id"])
+                _code, body = status_module.settled(outcomes["status", entry["id"]])
             except Exception as exc:
                 log.warning("printer status read failed for %s: %s", entry.get("id"), exc)
                 live_by_id[entry["id"]] = {
@@ -190,7 +207,7 @@ def printers_page(handler, notice=None, error=None, code=200):
     handler._send(code, printers_page_module.render(
         roster, form_token=handler._form_token(),
         notice=notice or done or None, error=error, theme=handler._theme(),
-        screen_for=screen_for,
+        screen_for=read_screen,
         screen_touch=controls_module.controls_enabled(data),
         show_restore=_activation_pending(handler),
         live_by_id=live_by_id),

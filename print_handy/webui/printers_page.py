@@ -144,6 +144,16 @@ def add(form, roster, *, environ=None):
                   "If activation fails, restore the backup. Nothing was restarted.")
 
 
+def carries_screen(entry):
+    """True when this roster entry's card carries the printer screen.
+
+    The printer screen view (#1303) discovers its screen through
+    Moonraker, so only Moonraker printers carry the screen; the full
+    view itself explains when no screen is published."""
+    model = printers.MODELS.get(entry.get("model") or "")
+    return model is not None and model.vendor.connection == "moonraker"
+
+
 def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_THEME,
            screen_for=None, screen_touch=False, show_restore=False, live_by_id=None):
     """The Printers page: one card per printer, settings on the left
@@ -170,10 +180,7 @@ def render(roster, *, form_token, notice=None, error=None, theme=shell.DEFAULT_T
         pid = quote(str(entry["id"]), safe="")
         default = ' <span class="badge ok">Default printer</span>' if entry.get("default") else ""
         model = printers.MODELS.get(entry.get("model") or "")
-        # The printer screen view (#1303) discovers its screen through
-        # Moonraker, so only Moonraker printers carry the screen; the
-        # full view itself explains when no screen is published.
-        moonraker = model is not None and model.vendor.connection == "moonraker"
+        moonraker = carries_screen(entry)
         screen_link = ""
         name = entry.get("name") or entry["id"]
         model_words = model.label if model is not None else ""

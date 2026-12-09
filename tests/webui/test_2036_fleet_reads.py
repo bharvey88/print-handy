@@ -1,0 +1,234 @@
+"""#2036: an unreachable printer costs a page one read, not one per printer.
+
+Four roster printers, two models with two printers each, on their own
+Moonraker addresses. The real routes run end to end; only the two calls
+that would leave the process are replaced: the live status read and the
+screen discovery. Two printers hang until a short fake timeout, so the
+tests can tell a page that waits for each hung printer in turn from one
+that waits for them side by side. Nothing here touches a network.
+"""
+import http.client
+import re
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from print_handy import settings
+from print_handy.webui import dashboard, screen, server, status
+
+# One fake read timeout. Real reads time out after seconds; this stays
+# short so the suite is quick, and the bounds below leave a slow runner
+# a full timeout of slack.
+TIMEOUT_S = 0.75
+
+FLEET = (("ph2036-alpha", "Alpha", "klipper.generic"),
+         ("ph2036-bravo", "Bravo", "klipper.generic"),
+         ("ph2036-charlie", "Charlie", "flashforge.ad5x"),
+         ("ph2036-delta", "Delta", "flashforge.ad5x"))
+HUNG = ("ph2036-alpha", "ph2036-charlie")  # the default printer is one of them
+
+
+def _url(printer_id):
+    return f"http://{printer_id}.invalid:7125"
+
+
+class FakeFleet:
+    """The live read and the screen discovery for the four printers.
+
+    A hung printer blocks until TIMEOUT_S and then fails the way an
+    unanswered socket does. Every read is counted, and the number of
+    hung reads waiting at once is kept, so a test can prove they
+    overlapped without trusting the clock alone.
+    """
+
+    def __init__(self, hung=HUNG, live=None):
+        self.hung = set(hung)
+        self.live = live or {}
+        self.by_url = {_url(pid): pid for pid, _name, _model in FLEET}
+        self.lock = threading.Lock()
+        self.status_reads = []
+        self.waiting = 0
+        self.peak_waiting = 0
+        self.never = threading.Event()
+
+    def _hang(self):
+        with self.lock:
+            self.waiting += 1
+            self.peak_waiting = max(self.peak_waiting, self.waiting)
+        try:
+            self.never.wait(TIMEOUT_S)
+        finally:
+            with self.lock:
+                self.waiting -= 1
+        raise TimeoutError("timed out")
+
+    def read(self, adapter, view):
+        printer_id = self.by_url[view["services"]["moonraker_url"]]
+        with self.lock:
+            self.status_reads.append(printer_id)
+        if printer_id in self.hung:
+            self._hang()
+        return dict(self.live.get(printer_id)
+                    or {"state": "standby", "filename": "", "hotend_c": 21.0, "bed_c": 20.0})
+
+    def discover(self, moonraker_url, **_kwargs):
+        if self.by_url.get(moonraker_url.rstrip("/")) in self.hung:
+            self._hang()
+        return []
+
+
+def _install(monkeypatch, fleet):
+    monkeypatch.setattr(status, "read_live_status", fleet.read)
+    monkeypatch.setattr(screen, "discover_webcams", fleet.discover)
+    monkeypatch.setattr(screen, "_discovery_cache", {})
+    # The temperature graph is process wide; a fresh one keeps two page
+    # loads in one test comparable.
+    monkeypatch.setattr(dashboard, "HISTORY", dashboard.TempHistory())
+
+
+def _serve(tmp, **funcs):
+    local = Path(tmp) / "local.yaml"
+    roster = "".join(f"  - id: {pid}\n    name: {name}\n    model: {model}\n"
+                     f"    moonraker_url: {_url(pid)}\n" for pid, name, model in FLEET)
+    local.write_text(f"paths:\n  state_home: {tmp}/hermes\n  records_vault: {tmp}/vault\n"
+                     "webui:\n  enabled: true\n  port: 8765\n"
+                     "printers:\n" + roster)
+    environ = {"PRINT_HANDY_CONFIG": str(local)}
+    data = settings.load(environ=environ)
+    snap = status.snapshot(data, environ=environ, heartbeat=None, checks=[],
+                           probe=lambda url: (None, "not probed"))
+    httpd = server.make_server(data, environ=environ, port=0,
+                               snapshot_func=lambda: snap, **funcs)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def _get(httpd, path):
+    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=60)
+    try:
+        started = time.monotonic()
+        conn.request("GET", path)
+        response = conn.getresponse()
+        body = response.read().decode()
+        return response.status, body, time.monotonic() - started
+    finally:
+        conn.close()
+
+
+def _cards(page):
+    """Each dashboard card's HTML, in page order."""
+    return re.findall(r'<section class="card dash-card[^"]*">.*?</section>', page, re.S)
+
+
+def _stop(httpd):
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_status_page_waits_for_hung_printers_side_by_side(monkeypatch):
+    fleet = FakeFleet()
+    _install(monkeypatch, fleet)
+    with tempfile.TemporaryDirectory() as tmp:
+        httpd = _serve(tmp)
+        try:
+            code, page, elapsed = _get(httpd, "/")
+        finally:
+            _stop(httpd)
+    assert code == 200
+    # Each hung printer costs its screen check and its status read, and
+    # the default printer was read twice. One after another that is five
+    # timeouts; side by side it is one plus the page's own work.
+    assert elapsed < 2 * TIMEOUT_S, elapsed
+    assert fleet.peak_waiting >= 2
+    # One live read per printer: the overall card reuses the default
+    # printer's dashboard read instead of reading it a second time.
+    assert sorted(fleet.status_reads) == sorted(pid for pid, _n, _m in FLEET)
+    cards = _cards(page)
+    assert [re.search(r"<h2>(.*?)</h2>", card).group(1) for card in cards] == [
+        "Alpha", "Bravo", "Charlie", "Delta"]
+    for card in cards:
+        hung = any(f">{name}<" in card for pid, name, _m in FLEET if pid in HUNG)
+        assert ("Printer unavailable" in card) is hung, card[:200]
+
+
+def test_printers_page_waits_for_hung_printers_side_by_side(monkeypatch):
+    fleet = FakeFleet()
+    _install(monkeypatch, fleet)
+    with tempfile.TemporaryDirectory() as tmp:
+        httpd = _serve(tmp)
+        try:
+            code, page, elapsed = _get(httpd, "/printers")
+        finally:
+            _stop(httpd)
+    assert code == 200
+    # Two hung printers, each with a screen check and a status read: four
+    # timeouts one after another, one side by side.
+    assert elapsed < 2 * TIMEOUT_S, elapsed
+    assert fleet.peak_waiting >= 2
+    assert sorted(fleet.status_reads) == sorted(pid for pid, _n, _m in FLEET)
+    order = [page.index(f"<h3>{name}") for _pid, name, _m in FLEET]
+    assert order == sorted(order)
+    assert page.count('<p class="job-line">Unavailable</p>') == len(HUNG)
+    assert page.count('<p class="job-line">Idle</p>') == len(FLEET) - len(HUNG)
+
+
+def test_a_healthy_fleet_renders_the_same_pages_as_one_read_at_a_time(monkeypatch):
+    live = {"ph2036-alpha": {"state": "printing", "filename": "benchy.gcode",
+                             "progress": 0.42, "hotend_c": 210.0, "bed_c": 60.0,
+                             "hotend_target_c": 210, "bed_target_c": 60,
+                             "layer": 30, "total_layers": 100, "remaining_min": 25}}
+    pages = {}
+    for workers in (1, 8):
+        _install(monkeypatch, FakeFleet(hung=(), live=live))
+        # One worker reads the printers one after another, in roster order.
+        monkeypatch.setattr(status, "_READ_WORKERS", workers, raising=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            httpd = _serve(tmp)
+            try:
+                pages[workers] = [_get(httpd, path)[:2] for path in ("/", "/printers")]
+            finally:
+                _stop(httpd)
+    # The form token differs per server; everything else is the same.
+    token = re.compile(r'(name="_csrf"|id="dash-csrf") value="[^"]*"')
+    for (code_a, page_a), (code_b, page_b) in zip(pages[1], pages[8], strict=True):
+        assert code_a == code_b == 200
+        assert token.sub("", page_a) == token.sub("", page_b)
+    status_page = pages[8][0][1]
+    assert '<p class="job-line">benchy.gcode</p>' in status_page  # the overall card's job
+    assert [re.search(r"<h2>(.*?)</h2>", card).group(1) for card in _cards(status_page)] == [
+        "Alpha", "Bravo", "Charlie", "Delta"]
+
+
+def test_one_failed_read_loses_only_its_own_card(monkeypatch):
+    _install(monkeypatch, FakeFleet(hung=()))
+    names = {pid: name for pid, name, _m in FLEET}
+
+    def status_for(printer_id):
+        if printer_id == "ph2036-bravo":
+            raise RuntimeError("status function exploded")
+        state = "unavailable" if printer_id == "ph2036-charlie" else "standby"
+        return 200, {"ok": True, "id": printer_id, "name": names[printer_id],
+                     "status": {"state": state, "hotend_c": 21.0, "bed_c": 20.0}}
+
+    def spools_for(printer_id):
+        if printer_id == "ph2036-delta":
+            raise RuntimeError("spool function exploded")
+        return 503, {"ok": False, "reason": "Spoolman is not set up yet."}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        httpd = _serve(tmp, printer_status_func=status_for, spools_view_func=spools_for)
+        try:
+            code, page, _elapsed = _get(httpd, "/")
+        finally:
+            _stop(httpd)
+    assert code == 200
+    cards = _cards(page)
+    assert len(cards) == 4
+    alpha, bravo, charlie, delta = cards
+    assert ">Alpha<" in alpha and "Printer unavailable" not in alpha
+    assert ">Bravo<" in bravo and dashboard.UNREACHABLE_TEXT in bravo
+    assert ">Charlie<" in charlie and "Printer unavailable" in charlie
+    assert ">Delta<" in delta and "Printer unavailable" not in delta
+    assert "Spoolman did not answer." in delta
+    assert "exploded" not in page

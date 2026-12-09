@@ -43,6 +43,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from .. import __version__, doctor, healthcheck, logs, moonraker, printers, settings
@@ -736,3 +737,40 @@ def printer_status(data, printer_id, *, read=None, hardware_for=None,
     except Exception as exc:  # a records problem is no last job, never a failed status
         log.warning("printer status last job failed for %s: %s", printer_id, exc)
     return 200, body
+
+
+# How many printer reads one page runs at once (#2036). Each read carries
+# its own timeout, so a page waits for its slowest printer instead of the
+# sum of every unreachable one; the cap keeps a large roster from opening
+# a thread per read.
+_READ_WORKERS = 8
+
+
+def _settle(call):
+    try:
+        return call(), None
+    except Exception as exc:  # handed back for the caller's own handling
+        return None, exc
+
+
+def read_each(calls):
+    """Run each zero-argument call side by side and return their outcomes
+    in the order given: ``(value, None)``, or ``(None, exception)`` when
+    the call raised. One call's failure never touches another's outcome.
+    The calls must not share unlocked mutable state; callers keep that
+    (the dashboard's temperature history, say) on their own thread."""
+    calls = list(calls)
+    if len(calls) < 2:
+        return [_settle(call) for call in calls]
+    with ThreadPoolExecutor(max_workers=max(1, min(_READ_WORKERS, len(calls))),
+                            thread_name_prefix="webui-read") as pool:
+        return list(pool.map(_settle, calls))
+
+
+def settled(outcome):
+    """The value of one ``read_each`` outcome, or its exception raised
+    again here, so the caller's existing ``except`` handles it."""
+    value, exc = outcome
+    if exc is not None:
+        raise exc
+    return value

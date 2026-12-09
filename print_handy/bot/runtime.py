@@ -2186,6 +2186,7 @@ class BotCore(_RoutedAdapter):
             raw = await asyncio.to_thread(outage_alert.load_degraded, state_dir)
             state = {k: v for k, v in raw.items() if isinstance(v, dict)}
             changed = False
+            down = []
             for printer_id, info in sorted((statuses or {}).items()):
                 if info.get("ok") is True and printer_id in state:
                     # Remembered for a while after recovery, so a listener
@@ -2194,8 +2195,14 @@ class BotCore(_RoutedAdapter):
                 if not info.get("required") or info.get("ok") is not False:
                     continue
                 changed = outage_alert.degraded_down(state, printer_id) or changed
-                polled = await asyncio.to_thread(_poll_moonraker_state,
-                                                 entries.get(printer_id) or {})
+                down.append(printer_id)
+            # Every down printer is polled at once (#2036): each poll has its
+            # own timeout, so two unreachable printers cost one, not two.
+            # The notices below still go out one at a time, in id order.
+            polls = await asyncio.gather(*(
+                asyncio.to_thread(_poll_moonraker_state, entries.get(printer_id) or {})
+                for printer_id in down))
+            for printer_id, polled in zip(down, polls, strict=True):
                 if polled is None:
                     continue
                 printer_state, filename = polled

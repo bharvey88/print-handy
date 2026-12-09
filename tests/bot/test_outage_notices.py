@@ -11,6 +11,7 @@ printer still gets its notices in that channel, not the home channel.
 import asyncio
 import io
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -323,3 +324,42 @@ def test_degraded_notices_are_forgotten_after_the_recovery_hold():
     outage_alert.degraded_recovered(state, "p1", now=100.0 + outage_alert.DEGRADED_RECOVERY_HOLD_S)
     assert "p1" not in state
     assert outage_alert.degraded_notice(state, "p1", "paused", filename="a.gcode", now=900.0)
+
+
+def test_down_printers_are_polled_side_by_side(cfg, tmp_path, monkeypatch):
+    # #2036: with five listeners down and three printers not answering,
+    # the check waits for one poll timeout, not three. Each printer is
+    # polled once and the notices still go out in id order.
+    timeout_s = 0.75  # a fake poll timeout; the real one is 5 s
+    printers = [{"id": f"p{n}", "chat_id": "424242"} for n in range(1, 6)]
+    hung = {"p1", "p2", "p3"}
+    core = make_core(cfg, tmp_path, SendResult(True, message_id="5"), printers)
+    core._listener_statuses = lambda: {entry["id"]: dict(DOWN["p1"]) for entry in printers}
+    lock = threading.Lock()
+    polled, waiting, never = [], [0, 0], threading.Event()
+
+    def poll(entry):
+        with lock:
+            polled.append(entry["id"])
+        if entry["id"] not in hung:
+            return "paused", f"{entry['id']}.gcode"
+        with lock:
+            waiting[0] += 1
+            waiting[1] = max(waiting)
+        never.wait(timeout_s)
+        with lock:
+            waiting[0] -= 1
+        return None
+
+    monkeypatch.setattr(runtime, "_poll_moonraker_state", poll)
+    started = time.monotonic()
+    run(core.check_listener_outages())
+    elapsed = time.monotonic() - started
+    assert elapsed < 2 * timeout_s, elapsed
+    assert waiting[1] >= 2
+    assert sorted(polled) == ["p1", "p2", "p3", "p4", "p5"]
+    degraded = [c for _chat, c in core.adapter.calls if "Degraded alert" in c]
+    assert len(degraded) == 2 and "for p4:" in degraded[0] and "for p5:" in degraded[1]
+    # A hung printer is polled again next time; nothing was recorded for it.
+    state = outage_alert.load_degraded(settings.state_dir(core.cfg))
+    assert sorted(key for key in state if not key.startswith("_")) == ["p4", "p5"]
