@@ -178,6 +178,12 @@ def _main():
     cad.add_argument("--execute", action="store_true", help="invoke OpenSCAD CLI to render boolean split halves and verify volume conservation")
     m=sub.add_parser("plate-manifest",help="read-only source plate inventory; does not authorize slicing")
     m.add_argument("source_3mf")
+    dp=sub.add_parser("distribution-plan",help="opt-in proposal of which compatible printer could take each remaining plate of a multipart plan; never slices, uploads, starts or approves")
+    dp.add_argument("plan_id")
+    dp_mode=dp.add_mutually_exclusive_group()
+    dp_mode.add_argument("--record",action="store_true",help="keep the proposal on the plan record (every plate stays pending approval)")
+    dp_mode.add_argument("--recorded",action="store_true",help="show the proposal kept on the plan; reads no printer")
+    dp.add_argument("--json",dest="as_json",action="store_true",help="print the proposal as JSON")
     r=sub.add_parser("record-start",help="after a confirmed print start: write the JSON print record"); r.add_argument("gcode"); r.add_argument("--moonraker-name"); r.add_argument("--started-at",help="ISO UTC, default now")
     prep = sub.add_parser("prepare-first-layer", help="offline: generate and slice a one-layer test; never upload or start")
     prep.add_argument("--slot", type=int, required=True)
@@ -247,6 +253,13 @@ def _main():
         prepare_first_layer(a.slot, a.color, a.material, a.spoolman_id, slicer=a.slicer); return
     if a.cmd=="plate-manifest":
         print(json.dumps(plate_manifest(a.source_3mf),indent=2)); return
+    if a.cmd=="distribution-plan":
+        from ..runtime import plan_distribution
+        try:
+            print(plan_distribution.command(a.plan_id, keep=a.record, show_recorded=a.recorded, as_json=a.as_json))
+        except plan_distribution.DistributionError as exc:
+            raise SystemExit(f"REFUSED: {exc}. Nothing recorded, sliced, uploaded or started.")
+        return
     if a.cmd=="record-start":
         record_start(a.gcode, a.moonraker_name, a.started_at); return
     if a.cmd=="filament-select":
