@@ -182,13 +182,19 @@ def _prepare_plate(plan: Mapping[str, Any], part: Mapping[str, Any], row: Mappin
         raise _Failed("its G-code cannot be matched to one plate of its split plan")
     dest_job = _destination_job(plan, part, job, job_path, split, index, row)
     folder = job_path.parent / JOBS_DIR / f"{print_records._safe_slug(str(part['id']))}-{print_records._safe_slug(dest)}"
-    folder.mkdir(parents=True, exist_ok=True)
-    store.write_job(folder, dest_job)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        store.write_job(folder, dest_job)
+    except OSError as exc:  # a full or read-only disk fails this plate, not the whole run
+        raise _Failed(f"its job for {name} could not be written ({_one_line(exc) or type(exc).__name__})") from exc
     try:
         slice_job(folder / "JOB.json")
     except (Exception, SystemExit) as exc:  # fail closed: this plate fails, the others carry on
         raise _Failed(f"slicing it for {name} failed: {_one_line(exc) or type(exc).__name__}") from exc
-    sliced = json.loads((folder / "JOB.json").read_text(encoding="utf-8"))
+    try:
+        sliced = json.loads((folder / "JOB.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise _Failed(f"its sliced job for {name} cannot be read ({_one_line(exc) or type(exc).__name__})") from exc
     problem = store.unverified_artifact(sliced)
     made = [Path(str(r["gcode"])) for r in sliced.get("derived_plates") or ()
             if isinstance(r, dict) and r.get("gcode") and r.get("plate_id") == index]

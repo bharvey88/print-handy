@@ -219,6 +219,31 @@ def test_a_plate_that_fails_its_destination_is_failed_and_the_others_are_prepare
     assert _run(monkeypatch, capsys, "--recorded").splitlines() == lines[1:]
 
 
+def test_a_destination_job_that_cannot_be_written_fails_its_plate_and_the_others_are_prepared(
+        world, monkeypatch, capsys):
+    world.roster("ad5x-a", "u1-a", "u1-b")
+    _sliced_split(world, "ad5x-a")
+    _run(monkeypatch, capsys, "--record")
+    write_job = store.write_job
+
+    def full_disk(folder, job):
+        if Path(folder).name.endswith("u1-a"):
+            raise OSError(28, "No space left on device")
+        return write_job(folder, job)
+
+    monkeypatch.setattr(store, "write_job", full_disk)
+    out = _run(monkeypatch, capsys, "--prepare")
+    assert "2 prepared, 1 failed." in out
+    assigned = _assigned()
+    assert {pid: row["state"] for pid, row in assigned.items()} == {
+        "plate1": "prepared", "plate2": "failed", "plate3": "prepared"}
+    failed = assigned["plate2"]
+    assert failed["printer_id"] == "u1-a" and failed["approval"] == "pending" and "artifact" not in failed
+    assert failed["failure"] == "its job for U1 A could not be written ([Errno 28] No space left on device)"
+    # The plate after the failed one was still sliced, for its own printer.
+    assert [s["plate"] for s in world.slices] == ["full_size_split_3.3mf"]
+
+
 def test_a_rerun_keeps_prepared_plates_and_a_new_proposal_drops_their_binding(world, monkeypatch, capsys):
     world.roster("ad5x-a", "u1-a")
     _sliced_split(world, "ad5x-a")
