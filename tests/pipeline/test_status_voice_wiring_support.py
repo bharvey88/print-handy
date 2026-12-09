@@ -43,3 +43,21 @@ def test_extend_underside_notice_carries_the_mesh_repair_quip(env, monkeypatch, 
     notice = [m for m in adapter.sent if m.startswith('Extended underside to touch build plate')]
     assert len(notice) == 1
     assert notice[0].endswith('Re-analyzing... [mesh_repair quip]' if speak else 'Re-analyzing...')
+
+
+def test_a_second_repair_in_one_intake_does_not_repeat_the_mesh_repair_quip(env, monkeypatch):
+    """#2038: extend and sink share one quip key per intake, so a repair that
+    leaves the low gap and a second repair replayed the first notice's line."""
+    seed(monkeypatch)
+    monkeypatch.setattr(jobs_sources, 'printables_download', lambda job, chosen, dest: _copy(V12_FIXTURE, dest))
+    from print_handy.core import orca_adapter, support_clearance
+    monkeypatch.setattr(orca_adapter, 'orca_plate_capacity', lambda path, st: 1)
+    # An extend that changes nothing leaves the finding, so the repairs are offered again.
+    monkeypatch.setattr(support_clearance, 'extend_underside',
+                        lambda path, gap_mm: {'modified_vertices': 0, 'added_volume_mm3': 0})
+    # picks: color offer, slot 1, extend, extend again, sink, then cancel on the repaired menu.
+    adapter, _result, _receipt = run_flow(env, [2, 0, 0, 0, 1, 5])
+    repairs = [m for m in adapter.sent if m.startswith(('Extended underside', 'Flattened model'))]
+    assert len(repairs) == 3
+    assert [m.endswith('Re-analyzing... [mesh_repair quip]') for m in repairs] == [True, False, False]
+    assert all(m.endswith('Re-analyzing...') for m in repairs[1:])  # the facts still post
