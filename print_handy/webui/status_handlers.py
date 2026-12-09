@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .. import settings
 from ..bot import health as bot_health
+from ..core import print_name
 from . import access as access_module
 from . import dashboard as dashboard_module
 from . import data as data_module
@@ -99,12 +100,14 @@ def _dashboard_job(data, dashboard):
 
 def _job_block(job):
     """The overall card's job lines, from a normalized live status dict:
-    the file name, a progress bar with its percent, and a muted line of
-    the parts that exist (state, layers, remaining time)."""
+    the print's readable name (the file name stays on hover, #2039), a
+    progress bar with its percent, and a muted line of the parts that
+    exist (state, layers, remaining time)."""
     esc = html.escape
     parts = []
     if job.get("filename"):
-        parts.append(f'<p class="job-line">{esc(str(job["filename"]))}</p>')
+        name = print_name.resolve(None, job["filename"])
+        parts.append(f'<p class="job-line" title="{esc(name.original)}">{esc(name.label)}</p>')
     progress = job.get("progress")
     if isinstance(progress, (int, float)) and not isinstance(progress, bool):
         percent = min(100, max(0, round(progress * 100)))

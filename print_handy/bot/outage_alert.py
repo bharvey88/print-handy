@@ -244,13 +244,10 @@ def degraded_down(state, printer_id):
 
 
 def _job_label(filename):
-    """The print's display name, never the raw remote path with its hash."""
-    try:
-        from ..runtime.discord_print_summary import safe_label
+    """The print's display name, never the raw remote path with its hash (#2039)."""
+    from ..core import print_name
 
-        return safe_label(filename, "")
-    except Exception:
-        return Path(str(filename or "")).name
+    return print_name.chat_label(None, filename)
 
 
 def degraded_path(state_dir):

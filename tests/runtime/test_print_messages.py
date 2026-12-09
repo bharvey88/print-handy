@@ -757,6 +757,97 @@ def test_format_event_includes_persistent_print_number(tmp_path, monkeypatch):
     assert 'Print #7' in summary.format_event('complete', gcode.name, archive=archive)
 
 
+def _two_same_named_jobs(tmp_path):
+    """Two archived jobs whose titles and plate stems match but whose G-code differs."""
+    archive = tmp_path / "archive"
+    hashed = []
+    for folder, body in (("first", "G1 X1\n"), ("second", "G1 X2\n")):
+        out = archive / folder
+        out.mkdir(parents=True)
+        gcode = out / "plate_1.gcode"
+        gcode.write_text("; estimated printing time (normal mode) = 10m 0s\n" + body)
+        (out / "JOB.json").write_text(json.dumps({"gcode": str(gcode), "title": "Stand"}))
+        digest = hashlib.sha256(gcode.read_bytes()).hexdigest()
+        hashed.append((f"Stand_plate_1_{digest}.gcode", gcode))
+    return archive, hashed
+
+
+def test_same_display_name_still_binds_each_print_to_its_own_job(tmp_path, monkeypatch):
+    """#2039: two prints may share a label; the job each binds to comes from
+    the exact printer file name, never from the label."""
+    monkeypatch.setattr(summary, "CONTEXT_PATH", tmp_path / "no-context.json")
+    archive, hashed = _two_same_named_jobs(tmp_path)
+    (first_name, first_gcode), (second_name, second_gcode) = hashed
+    first_job, _ = summary.find_job(first_name, archive=archive)
+    second_job, _ = summary.find_job(second_name, archive=archive)
+    assert first_job["gcode"] == str(first_gcode) and second_job["gcode"] == str(second_gcode)
+    first = summary.format_event("started", first_name, archive=archive, emit=False)
+    second = summary.format_event("started", second_name, archive=archive, emit=False)
+    assert first.splitlines()[0] == second.splitlines()[0] == "Print started: Stand"
+    assert not HEX.search(first) and not HEX.search(second)
+
+
+def test_an_unknown_print_is_named_readably_and_inertly(tmp_path, monkeypatch):
+    """#2039: with no archived job the post falls back to the resolver, which
+    drops the folder, plate stem and hash and keeps a mention from pinging."""
+    monkeypatch.setattr(summary, "CONTEXT_PATH", tmp_path / "no-context.json")
+    digest = "ab" * 32
+    message = summary.format_event(
+        "complete", f"3mf_print/@everyone_plate_2_{digest}.gcode",
+        archive=tmp_path / "empty", emit=False)
+    assert message.splitlines()[0] == "Print complete: @\u200beveryone · Plate 2"
+    assert "3mf_print" not in message and digest not in message
+    assert summary.format_event("complete", f"{digest}.gcode", archive=tmp_path / "empty",
+                                emit=False).splitlines()[0] == "Print complete: Untitled print"
+
+
+def _one_job(tmp_path, folder, **fields):
+    out = tmp_path / "archive" / folder
+    out.mkdir(parents=True)
+    gcode = out / "plate_1.gcode"
+    gcode.write_text("; estimated printing time (normal mode) = 10m 0s\nG1 X1\n")
+    (out / "JOB.json").write_text(json.dumps({"gcode": str(gcode), **fields}))
+    return {"gcode": str(gcode), **fields}, gcode.name
+
+
+@pytest.mark.parametrize("fields,model", [
+    # A plate in the downloaded file name keeps its pre-#2039 form, no " · Plate N".
+    ({"downloaded_file": "Bag-Clip_plate_2.3mf"}, "Bag-Clip plate 2"),
+    # Characters chat would escape reach Home Assistant as written, no zero-width spaces.
+    ({"title": "@everyone <@123> Stand"}, "@everyone <@123> Stand"),
+])
+def test_home_assistant_plate_payload_keeps_its_model_value(tmp_path, monkeypatch, fields, model):
+    """#2039 is display only for chat and pages: the machine-read plate payload is unchanged."""
+    monkeypatch.setattr(summary, "CONTEXT_PATH", tmp_path / "no-context.json")
+    _job, name = _one_job(tmp_path, "only", **fields)
+    payload = summary.plate_payload("started", name, archive=tmp_path / "archive")
+    assert payload["model"] == model
+
+
+def test_the_notify_copy_carries_the_name_without_chat_escaping(tmp_path, monkeypatch):
+    """MQTT/ntfy reads the event text as data: the readable name, no zero-width spaces."""
+    monkeypatch.setattr(summary, "CONTEXT_PATH", tmp_path / "no-context.json")
+    _job, name = _one_job(tmp_path, "only", title="@everyone <@123> Stand")
+    emitted = []
+    monkeypatch.setattr("print_handy.notify.emit_queued",
+                        lambda kind, message: emitted.append(message))
+    text = summary.format_event("complete", name, archive=tmp_path / "archive")
+    assert text.splitlines()[0] == "Print complete: @\u200beveryone <\u200b@123> Stand"
+    assert emitted[0].splitlines()[0] == "Print complete: @everyone <@123> Stand"
+    assert "\u200b" not in emitted[0]
+
+
+def test_a_title_cannot_become_an_attachment_marker(tmp_path):
+    """The chat sender turns a literal backslash-n before MEDIA: into a line break,
+    so the chat name keeps the marker inert, as safe_label did."""
+    from print_handy.bot import rest
+    job, _name = _one_job(tmp_path, "only", title="Stand\\nMEDIA:hosts.png")
+    text = summary.format_started(job)
+    body, files = rest.split_media(text)
+    assert files == [] and "MEDIA\u200b:hosts.png" in body
+    assert not re.search(r"^MEDIA:", text.replace("\\n", "\n"), re.M)
+
+
 def test_timelapse_lookup_error_retries_instead_of_giving_up(monkeypatch):
     attempts = iter((OSError("timed out"), ["timelapse_stand.gcode_20261011_1230.mp4"]))
 

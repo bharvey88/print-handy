@@ -126,7 +126,7 @@ BROAD_NO_LOG_ALLOWANCE = {
         "Pre-existing broad no-log handlers in chat bot handlers, frozen at the #1467 count so a new one fails CI; burning them down beyond the #1467 decision paths is future work, not done here."),
     "print_handy/bot/matrix_rest.py": (1,
         "Pre-existing broad no-log handlers in chat bot handlers, frozen at the #1467 count so a new one fails CI; burning them down beyond the #1467 decision paths is future work, not done here."),
-    "print_handy/bot/outage_alert.py": (2,
+    "print_handy/bot/outage_alert.py": (1,
         "Pre-existing broad no-log handlers in chat bot handlers, frozen at the #1467 count so a new one fails CI; burning them down beyond the #1467 decision paths is future work, not done here."),
     "print_handy/bot/platform.py": (1,
         "Pre-existing broad no-log handlers in chat bot handlers, frozen at the #1467 count so a new one fails CI; burning them down beyond the #1467 decision paths is future work, not done here."),
