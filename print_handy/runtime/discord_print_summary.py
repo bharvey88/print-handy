@@ -354,8 +354,10 @@ def find_job(filename, archive=None, context_path=None):
     if first:
         return first
     try:
+        from . import print_records
         ctx = json.loads(Path(context_path or CONTEXT_PATH).read_text())
-        entry = (ctx.get("jobs") or {}).get(name)
+        entry = next((jobs[name] for jobs in print_records.context_maps(ctx)
+                      if isinstance(jobs.get(name), dict)), None)
         if isinstance(entry, dict) and entry.get("title"):
             sl = entry.get("slicer_settings") or {}
             spool = entry.get("active_spool") or {}

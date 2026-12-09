@@ -3129,10 +3129,18 @@ class FilamentInsertionMonitor:
 
 # Start claims and the abandoned-start rule live in start_claims (#1320), shared with
 # the family listeners; these wrappers read this module's START_CLAIMS and
-# START_CLAIM_TTL_S, so the listener's long-standing names keep working.
+# START_CLAIM_TTL_S, so the listener's long-standing names keep working. Each reads
+# this listener's printer's claims only (#2036): another printer's claim of the same
+# remote name is not this printer's start.
+def _claim_scope():
+    from .. import listeners as _listeners
+    return _listeners.instance_printer_id()
+
+
 def start_claim_time(filename, now=None):
     """When print-now claimed this job's start announcement, or None when unclaimed/expired."""
-    return start_claims.start_claim_time(filename, now, path=START_CLAIMS, ttl_s=START_CLAIM_TTL_S)
+    return start_claims.start_claim_time(filename, now, path=START_CLAIMS, ttl_s=START_CLAIM_TTL_S,
+                                         printer_id=_claim_scope())
 
 
 def start_claimed(filename, now=None):
@@ -3142,12 +3150,13 @@ def start_claimed(filename, now=None):
 
 def claimed_start_filenames(now=None):
     """The unexpired claimed start files, as print-now recorded them (the uploaded names)."""
-    return start_claims.claimed_start_filenames(now, path=START_CLAIMS, ttl_s=START_CLAIM_TTL_S)
+    return start_claims.claimed_start_filenames(now, path=START_CLAIMS, ttl_s=START_CLAIM_TTL_S,
+                                                printer_id=_claim_scope())
 
 
 def release_start_claim(filename):
     """Drop this file's start claim (the listener's counterpart of model_job's release)."""
-    return start_claims.release_start_claim(filename, path=START_CLAIMS)
+    return start_claims.release_start_claim(filename, path=START_CLAIMS, printer_id=_claim_scope())
 
 
 ABANDONED_START_COLD_S = start_claims.ABANDONED_START_COLD_S
@@ -4188,12 +4197,9 @@ class Listener:
         Fail-soft like the polls beside it: an unreadable printer changes
         nothing.
         """
-        from .. import listeners as _listeners
-        mine = _listeners.instance_printer_id()
-        # Another printer's claim is not this printer's story (#2036): read on this idle
-        # printer, every sibling's start looked abandoned a minute after its card posted.
-        claims = [name for name in claimed_start_filenames()
-                  if not mine or start_claims.claim_printer(name, path=START_CLAIMS) in (None, mine)]
+        # Only this printer's claims (#2036): read on this idle printer, every sibling's
+        # start looked abandoned a minute after its card posted.
+        claims = claimed_start_filenames()
         self.abandoned_watch.retain(claims)
         for filename in claims:
             try:
