@@ -22,6 +22,7 @@ assignment stays pending approval.
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -83,9 +84,18 @@ def prepare(plan_id: str, slice_job: Callable[[Path], Any] | None = None) -> tup
             raise DistributionError(f"plan {plan_id} got a new proposal while its plates were prepared; "
                                     "ask for a fresh proposal")
         stamp = print_records.utc_now()
+        rows_by_id = {row["plate_id"]: row for row in rows}
         for part in latest.get("parts") or ():
-            result = results.get(str(part.get("id"))) if isinstance(part, dict) else None
+            pid = str(part.get("id")) if isinstance(part, dict) else ""
+            result = results.get(pid)
             if result:
+                if _still_prepared(part[ASSIGNMENT_KEY], rows_by_id[pid]) is None:
+                    # Another concurrent run bound a verified artifact for this proposal while we sliced.
+                    for key in ("prepared", "failed"):
+                        if pid in outcome[key]:
+                            outcome[key].remove(pid)
+                    outcome["kept"].append(pid)
+                    continue
                 kept = {k: v for k, v in part[ASSIGNMENT_KEY].items() if k not in ("artifact", "failure")}
                 part[ASSIGNMENT_KEY] = {**kept, **result, "prepared_at": stamp}
         print_records._atomic_write(path, json.dumps(latest, ensure_ascii=False, indent=2) + "\n")
@@ -181,8 +191,12 @@ def _prepare_plate(plan: Mapping[str, Any], part: Mapping[str, Any], row: Mappin
             or sorted(split["plates"][index - 1]) != sorted(row.get("part_keys") or ())):
         raise _Failed("its G-code cannot be matched to one plate of its split plan")
     dest_job = _destination_job(plan, part, job, job_path, split, index, row)
-    folder = job_path.parent / JOBS_DIR / f"{print_records._safe_slug(str(part['id']))}-{print_records._safe_slug(dest)}"
+    jobs_root = job_path.parent / JOBS_DIR
+    slug = f"{print_records._safe_slug(str(part['id']))}-{print_records._safe_slug(dest)}"
     try:
+        jobs_root.mkdir(parents=True, exist_ok=True)
+        # Slice each attempt in an isolated folder so concurrent prepares cannot overwrite each other.
+        folder = Path(tempfile.mkdtemp(prefix=f"{slug}-", dir=jobs_root)) / slug
         folder.mkdir(parents=True, exist_ok=True)
         store.write_job(folder, dest_job)
     except OSError as exc:  # a full or read-only disk fails this plate, not the whole run

@@ -10,6 +10,7 @@ is replaced so no printer is contacted.
 import copy
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ from print_handy.intake import fit_flow
 from print_handy.jobs import cli as jobs_cli
 from print_handy.jobs import filament, store
 from print_handy.jobs import slice as jobs_slice
-from print_handy.runtime import plan_distribution, print_next, print_records
+from print_handy.runtime import distribution_prepare, plan_distribution, print_next, print_records
 from tests.pipeline.test_plate_merge import _source
 
 PLAN_ID = "intake-shelf"
@@ -335,3 +336,46 @@ def test_a_plate_that_completes_while_plates_are_sliced_binds_nothing(world, mon
     assert str(refused.value).startswith(
         f"REFUSED: plan {PLAN_ID} changed while its plates were prepared: plate3 is no longer left to print")
     assert all(row["state"] == "proposed" and "artifact" not in row for row in _assigned().values())
+
+
+def test_concurrent_prepare_runs_use_isolated_folders_and_preserve_bound_artifact(world, monkeypatch, capsys):
+    world.roster("ad5x-a", "u1-a")
+    _sliced_split(world, "ad5x-a")
+    _run(monkeypatch, capsys, "--record")
+    real_slice = orca_adapter.slice_model
+    barrier = threading.Barrier(2, timeout=10)
+    folders = []
+    folders_lock = threading.Lock()
+
+    def overlapping_slice(plate, folder, state, brim=None, **kwargs):
+        with folders_lock:
+            folders.append(Path(folder))
+        barrier.wait()
+        return real_slice(plate, folder, state, brim=brim, **kwargs)
+
+    monkeypatch.setattr(orca_adapter, "slice_model", overlapping_slice)
+    results, errors = [], []
+
+    def worker():
+        try:
+            results.append(distribution_prepare.prepare(PLAN_ID))
+        except BaseException as exc:  # capture thread failures to re-assert on main thread
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker), threading.Thread(target=worker)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert errors == [] and len(results) == 2
+    assert len(folders) == 2 and len({folder.parents[3] for folder in folders}) == 2
+    assert all(folder.parents[2].name == "plate2-u1-a" for folder in folders)
+    assert all((folder.parents[2] / "JOB.json").is_file() and (folder / "plate_1.gcode").is_file() for folder in folders)
+    outcomes = [outcome for _, outcome in results]
+    assert sorted(outcomes, key=lambda o: len(o["prepared"])) == [
+        {"prepared": [], "kept": ["plate1", "plate2", "plate3"], "failed": []},
+        {"prepared": ["plate1", "plate2", "plate3"], "kept": [], "failed": []},
+    ]
+    art = _assigned()["plate2"]["artifact"]
+    assert store.unverified_artifact(json.loads(Path(art["job_json"]).read_text())) is None
+    assert file_sha256(Path(art["gcode"])) == art["gcode_sha256"]
