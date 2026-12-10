@@ -169,7 +169,7 @@ def _prepare_plate(plan: Mapping[str, Any], part: Mapping[str, Any], row: Mappin
         if problem or not _made(job, gcode):
             raise _Failed(f"its own slice for {name} cannot be used: {problem or 'the G-code is not part of it'}")
         return {**base, "check": "laid out for this printer", "sliced": False,
-                "job_json": str(job_path), "gcode": str(gcode), "gcode_sha256": file_sha256(gcode)}
+                "job_json": str(job_path), "gcode": str(gcode), "gcode_sha256": _sha256(gcode, name)}
     # Only a full-size split plate carries the recorded transforms a destination check needs.
     split = job.get("full_size_split_plan")
     if not isinstance(split, dict) or not split.get("plates"):
@@ -201,7 +201,7 @@ def _prepare_plate(plan: Mapping[str, Any], part: Mapping[str, Any], row: Mappin
     if problem or len(made) != 1:
         raise _Failed(f"its slice for {name} did not verify: {problem or 'no single G-code for the plate'}")
     return {**base, "check": CHECK_RULE, "sliced": True, "job_json": str(folder / "JOB.json"),
-            "gcode": str(made[0]), "gcode_sha256": file_sha256(made[0])}
+            "gcode": str(made[0]), "gcode_sha256": _sha256(made[0], name)}
 
 
 def _destination_job(plan: Mapping[str, Any], part: Mapping[str, Any], job: Mapping[str, Any], job_path: Path,
@@ -248,8 +248,11 @@ def _destination_job(plan: Mapping[str, Any], part: Mapping[str, Any], job: Mapp
         raise _Failed(f"tool {row.get('tool')} on {name} cannot be used: {_one_line(exc)}") from exc
     dest_decisions = {**decisions, "selection": chosen}
     dest_split = {key: value for key, value in split.items() if key != "binding"}
-    dest_split["binding"] = printer_geometry.build_split_plan_binding(
-        dest_split, geometry, manifest["source_sha256"], keys, dest_decisions)
+    try:
+        dest_split["binding"] = printer_geometry.build_split_plan_binding(
+            dest_split, geometry, manifest["source_sha256"], keys, dest_decisions)
+    except Exception as exc:  # fail closed: no binding for this printer, so no job for it
+        raise _Failed(f"its split plan cannot be bound for {name}: {_one_line(exc) or type(exc).__name__}") from exc
     dest_job = {key: job[key] for key in CARRIED if key in job}
     dest_job.update({"printer_id": dest, "printer_model": dest_adapter.key, "full_size_split_plan": dest_split,
                      "color_decisions": dest_decisions, "distribution_plates": [index],
@@ -258,6 +261,13 @@ def _destination_job(plan: Mapping[str, Any], part: Mapping[str, Any], job: Mapp
                                               "from_job": str(job_path), "assignment_digest":
                                               row.get("assignment_digest"), "requested": "operator"}})
     return dest_job
+
+
+def _sha256(gcode: Path, name: str) -> str:
+    try:
+        return file_sha256(gcode)
+    except OSError as exc:
+        raise _Failed(f"its G-code for {name} cannot be read ({_one_line(exc) or type(exc).__name__})") from exc
 
 
 def _made(job: Mapping[str, Any], gcode: Path) -> bool:

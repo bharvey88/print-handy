@@ -244,6 +244,31 @@ def test_a_destination_job_that_cannot_be_written_fails_its_plate_and_the_others
     assert [s["plate"] for s in world.slices] == ["full_size_split_3.3mf"]
 
 
+def test_a_destination_binding_that_cannot_be_built_fails_its_plate_and_the_others_are_prepared(
+        world, monkeypatch, capsys):
+    world.roster("ad5x-a", "u1-a", "u1-b")
+    _sliced_split(world, "ad5x-a")
+    _run(monkeypatch, capsys, "--record")
+    build = printer_geometry.build_split_plan_binding
+    calls = []
+
+    def refuse_first(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise ValueError("split plan binding refused")
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(printer_geometry, "build_split_plan_binding", refuse_first)
+    out = _run(monkeypatch, capsys, "--prepare")
+    assert "2 prepared, 1 failed." in out
+    assigned = _assigned()
+    assert {pid: row["state"] for pid, row in assigned.items()} == {
+        "plate1": "prepared", "plate2": "failed", "plate3": "prepared"}
+    assert assigned["plate2"]["failure"] == "its split plan cannot be bound for U1 A: split plan binding refused"
+    assert "artifact" not in assigned["plate2"] and assigned["plate2"]["approval"] == "pending"
+    assert [s["plate"] for s in world.slices] == ["full_size_split_3.3mf"]
+
+
 def test_a_rerun_keeps_prepared_plates_and_a_new_proposal_drops_their_binding(world, monkeypatch, capsys):
     world.roster("ad5x-a", "u1-a")
     _sliced_split(world, "ad5x-a")
