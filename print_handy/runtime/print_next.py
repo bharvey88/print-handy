@@ -23,6 +23,7 @@ from typing import Any, Callable, Mapping
 from urllib.error import URLError
 
 from .. import settings
+from ..core import print_name
 from . import _config, state_file
 
 ARCHIVE = _config.archive_dir()
@@ -196,12 +197,28 @@ def plate_question(plan: Mapping[str, Any]) -> tuple[str, list[str], list[str]] 
     labels: list[str] = []
     ids: list[str] = []
     for part in shown:
-        label = plate_choice_label(part)[:PLATE_LABEL_LIMIT]
-        if label in labels:
-            label = f"{label[:PLATE_LABEL_LIMIT - len(str(part['id'])) - 3]} ({part['id']})"
+        # Escape before cutting and comparing: the escape can add characters,
+        # so cutting first could push a label past the limit, and comparing a
+        # raw label with escaped ones misses a duplicate, which would make
+        # labels.index() map the second plate to the first plate's id.
+        label = print_name.chat_safe(plate_choice_label(part))[:PLATE_LABEL_LIMIT]
+        if label in labels or label == PLATE_LATER_LABEL:
+            # The id suffix can itself collide with an earlier label (a plate
+            # already titled "Plate (p2)"), so keep widening it until the label
+            # is unique against every label already collected.
+            # The id is plan data: escape it for chat, flatten line breaks and cap it so the
+            # suffix always fits. The raw id stays in `ids` for selection.
+            shown_id = print_name.chat_safe(" ".join(str(part["id"]).split()))[:24]
+            base, suffix, count = label, f" ({shown_id})", 1
+            while True:
+                label = base[:PLATE_LABEL_LIMIT - len(suffix)] + suffix
+                if label not in labels and label != PLATE_LATER_LABEL:
+                    break
+                count += 1
+                suffix = f" ({shown_id} #{count})"
         labels.append(label)
         ids.append(str(part["id"]))
-    title = str(plan.get("title") or "this project")
+    title = print_name.chat_label(plan.get("title")) if plan.get("title") else "this project"
     more = (f" Showing {len(shown)} of {len(parts)}; name another with /print-next "
             f"{plan.get('plan_id')} <plate id>." if len(parts) > len(shown) else "")
     question = (f"{title}: {len(parts)} plates are left. Which plate is next?{more}\n"
@@ -525,7 +542,8 @@ def take_start_message(filename: str, now: float | None = None) -> str | None:
 def question_text(target: Mapping[str, Any]) -> str:
     copy = f" (copy {target['copy']} of {target['quantity']})" if target["quantity"] > 1 else ""
     where = f", {target['where']}" if target["where"] else ""
-    return (f"Next plate for {target['title']}: {target['label']}{copy}{where}.\n"
+    return (f"Next plate for {print_name.chat_label(target['title'])}: "
+            f"{print_name.chat_safe(target['label'])}{copy}{where}.\n"
             "Starting uploads and prints immediately. Confirm the bed is clear.")
 
 
