@@ -92,7 +92,7 @@ def _mr(active=None):
 
 def _state_file(tmp_path, slots):
     path = tmp_path / "printer_hardware.json"
-    path.write_text(json.dumps({"spool": {}, "filament_slots": slots}))
+    path.write_text(json.dumps({"nozzle": {"diameter_mm": 0.4}, "spool": {}, "filament_slots": slots}))
     return path
 
 
@@ -234,8 +234,8 @@ def test_reconcile_seeds_spoolman_from_the_cache_while_it_holds_no_claim(tmp_pat
     assert "ph_slot_migrated" not in json.loads(state.read_text())
 
 
-def test_reconcile_from_spoolman_creates_slots_only_record_when_hardware_file_is_absent(tmp_path):
-    """Characterize the route that can leave a configured printer without nozzle/spool facts."""
+def test_reconcile_refuses_to_create_slots_only_record_when_hardware_file_is_absent(tmp_path):
+    """A startup sync must not turn a missing printer record into a slots-only record."""
     fake = FakeSpoolman([_spool(11, ph_slot=f"{PID}:1")])
     state = tmp_path / "printer_hardware.json"
     assert not state.exists()
@@ -243,10 +243,68 @@ def test_reconcile_from_spoolman_creates_slots_only_record_when_hardware_file_is
     result = spool_sync.reconcile(PID, client=fake, mr=_mr(), state_path=state,
                                   pending_path=tmp_path / "pending.json")
 
-    saved = json.loads(state.read_text())
-    assert result["assignments"] == {1: 11}
-    assert set(saved) == {"filament_slots"}
-    assert saved["filament_slots"]["1"]["spoolman_id"] == 11
+    assert result["ok"] is False
+    assert "hardware record" in result["error"].lower()
+    assert "nothing was changed" in result["error"].lower()
+    assert not state.exists()
+    assert fake.spools[11]["extra"]["ph_slot"] == f'"{PID}:1"'
+
+
+def test_reconcile_preserves_an_unreadable_hardware_record(tmp_path):
+    """A bad local record is an operator-visible refusal, never a rebuild from slot claims."""
+    fake = FakeSpoolman([_spool(11, ph_slot=f"{PID}:1")])
+    state = tmp_path / "printer_hardware.json"
+    original = "not json"
+    state.write_text(original)
+
+    result = spool_sync.reconcile(PID, client=fake, mr=_mr(), state_path=state,
+                                  pending_path=tmp_path / "pending.json")
+
+    assert result["ok"] is False
+    assert "hardware record" in result["error"].lower()
+    assert "nothing was changed" in result["error"].lower()
+    assert state.read_text() == original
+    assert fake.spools[11]["extra"]["ph_slot"] == f'"{PID}:1"'
+
+
+@pytest.mark.parametrize("operation", ["unbind", "swap"])
+def test_slot_mutations_refuse_a_missing_hardware_record_before_spoolman_writes(
+        tmp_path, operation):
+    claims = [_spool(11, ph_slot=f"{PID}:1")]
+    if operation == "swap":
+        claims.append(_spool(12, name="White", hex_code="FDFDFD", ph_slot=f"{PID}:2"))
+    fake = FakeSpoolman(claims)
+    state = tmp_path / "printer_hardware.json"
+
+    with pytest.raises(spool_sync.SpoolError, match="hardware record"):
+        if operation == "unbind":
+            spool_sync.unbind_slot(1, client=fake, mr=_mr(), state_path=state,
+                                   pending_path=tmp_path / "pending.json", printer_id=PID)
+        else:
+            spool_sync.swap_slots(1, 2, client=fake, mr=_mr(), state_path=state,
+                                 pending_path=tmp_path / "pending.json", printer_id=PID)
+
+    assert not state.exists()
+    assert not any(call[0] in {"PATCH", "DELETE"} for call in fake.calls)
+
+
+
+@pytest.mark.parametrize("record", [{}, {"filament_slots": {}}], ids=["empty", "slots-only"])
+def test_reconcile_refuses_a_readable_but_incomplete_hardware_record(tmp_path, record):
+    """Readable JSON is not a complete printer record unless nozzle facts are present."""
+    fake = FakeSpoolman([_spool(11, ph_slot=f"{PID}:1")])
+    state = tmp_path / "printer_hardware.json"
+    original = json.dumps(record)
+    state.write_text(original)
+
+    result = spool_sync.reconcile(PID, client=fake, mr=_mr(), state_path=state,
+                                  pending_path=tmp_path / "pending.json")
+
+    assert result["ok"] is False
+    assert "valid nozzle diameter" in result["error"]
+    assert "nothing was changed" in result["error"].lower()
+    assert json.loads(state.read_text()) == record
+    assert fake.spools[11]["extra"]["ph_slot"] == f'"{PID}:1"'
 
 
 def test_reconcile_seed_rolls_back_a_partial_spoolman_write(tmp_path):
@@ -495,7 +553,7 @@ def test_reconcile_does_not_resurrect_a_cleared_assignment(tmp_path):
     # The operator clears the slot: no claim in Spoolman and nothing in the
     # cache. With no marker kept, the empty cache must not seed it back.
     fake.spools[5]["extra"] = {}
-    state.write_text(json.dumps({"spool": {}, "filament_slots": {}}))
+    state.write_text(json.dumps({"nozzle": {"diameter_mm": 0.4}, "spool": {}, "filament_slots": {}}))
     fake.calls.clear()
     second = spool_sync.reconcile(PID, client=fake, mr=_mr(), state_path=state,
                                   pending_path=tmp_path / "pending.json")
@@ -524,6 +582,7 @@ def test_reconcile_carries_a_slot_replacement_into_the_active_spool(tmp_path):
     ])
     path = tmp_path / "printer_hardware.json"
     path.write_text(json.dumps({
+        "nozzle": {"diameter_mm": 0.4},
         "spool": {"spoolman_id": 11, "name": "Old"},
         "filament_slots": {"1": _record(11, name="Old PLA", color="old", hex_code="111111")},
     }))
