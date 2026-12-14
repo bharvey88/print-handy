@@ -1,0 +1,319 @@
+"""Checks of a U1 native start and end against what the U1 firmware macros really do.
+
+Read from a live U1 (firmware 2.1.2 paxx12 build, Moonraker ``configfile``, 2026-12-13):
+
+- ``PRINT_START`` takes no parameters. Its body ignores ``params``, so a ``BED=``/``HOTEND=``
+  argument sets no temperature. It runs ``FLOW_APPLY_CALIBRATE_K`` for each toolhead, clears the
+  auto-feed temperatures and expands every ``_PRINT_START_*`` section.
+- ``SM_PRINT_AUTO_FEED``, ``SM_PRINT_EXTRUDER_PREHEAT`` and ``SM_PRINT_CHECK_SWITCH_EXTRUDER``
+  act only on heads flagged in ``print_task_config['extruders_used']``. That flag is set by the
+  printer's own print task. A job started straight through Moonraker was observed with every flag
+  false, so a file cannot prove from its own bytes that those macros feed or preheat a head.
+- ``SM_PRINT_START_LINE`` does nothing without ``TARGET_TEMP``. ``SM_PRINT_START_LINE_EXTRUDER_n``
+  defaults ``TARGET_TEMP`` to 250 and waits for it with ``M109``, which is above a PLA target.
+- ``PRINT_END`` takes no parameters, lifts Z, parks, runs ``TURN_OFF_HEATERS`` and ``M84`` itself.
+
+The checks run only on a file that uses the native vocabulary (a bare ``PRINT_START`` or any
+``SM_PRINT_*`` line). A file in another start style is left to the older guard, unchanged.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+from .. import job_checks
+
+_BLOCK_END = re.compile(r"^; (?:EXECUTABLE_BLOCK_END|CONFIG_BLOCK_START)\b")
+_SPOOL_ONLY = re.compile(r"^(?:SET_PRINT_AUTO_BED_LEVELING|SET_TIME_LAPSE_CAMERA|EXCLUDE_OBJECT_DEFINE|"
+                         r"M73|M106|M107|M82|M83|G90|G91|G21|M204)\b")
+# Extrusion (any signed or decimal E), heating, a tool change or a Snapmaker SM_* macro (several heat or
+# extrude): none may follow PRINT_END. Real U1 files end with TIMELAPSE_STOP and M73, which stay allowed.
+_AFTER_END = re.compile(r"(?:G[0-3]\b.*\bE[-+]?\.?\d|M10[49]\b|M1[49]0\b|T\d|SM_\w+)")
+_NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)"
+_DEFAULT_START_LINE_TEMP = 250.0
+_PREHEAT_FLOOR_C = 140.0
+
+
+def _commands(text):
+    """(lineno, command line without comment) for every executable line up to the config block."""
+    out = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        if _BLOCK_END.match(raw):
+            break
+        line = _spaced(raw.split(";", 1)[0].strip())
+        if line:
+            out.append((number, line))
+    return out
+
+
+def _spaced(line):
+    """A command in Klipper's own reading: its name upper case, a classic command one word per letter.
+
+    Klipper matches command names without regard to case and splits a classic command at each
+    letter, so `G1X10Y10E1`, `m104 t2 s220` and `print_start` run like `G1 X10 Y10 E1`,
+    `M104 T2 S220` and `PRINT_START`; every check here reads that form. An extended command keeps
+    its arguments as written (_args reads their names without regard to case).
+    """
+    if not re.match(r"[GMTgmt][-+]?\d", line) or re.match(r"[Mm]11[78]\b", line):  # M117/M118 carry text
+        name, _, rest = line.partition(" ")
+        return name.upper() + (" " + rest if rest else "")
+    words = re.findall(r"[A-Za-z][^A-Za-z\s]*", line)
+    return " ".join(word[0].upper() + word[1:] for word in words)
+
+
+def _args(line):
+    return {key.upper(): value for key, value in re.findall(r"\b([A-Za-z_]+)=(\S+)", line)}
+
+
+def _param(line, letter):
+    # Klipper reads a value with float(), so a sign and a bare or trailing point are accepted.
+    match = re.search(rf"(?<![A-Za-z_]){letter}({_NUMBER})(?![\w.])", line)
+    return float(match.group(1)) if match else None
+
+
+def is_native(text):
+    # Classify parameterized calls as native too: PRINT_START ignores every parameter on the live U1.
+    # native_problems then refuses those arguments instead of letting them escape this verifier.
+    return any(re.match(r"PRINT_START\b", line) or line.startswith("SM_PRINT_")
+               for _, line in _commands(text))
+
+
+def _tool_values(text, key, count):
+    """Per-tool values of an Orca config key, or [] when the file does not resolve one per tool.
+
+    Orca writes one value per filament: four on a four-filament project, one on a single-filament
+    project, which then applies to whichever head prints it.
+    """
+    values = job_checks._config_numbers(text, key)
+    if len(values) == 1:
+        return values * count
+    return values if len(values) == count else []
+
+
+def _extrudes(line):
+    """A G0-G3 move that pushes filament (a positive E value)."""
+    match = re.match(r"G[0-3]\b.*\bE([-+]?(?:\d+\.?\d*|\.\d+))", line)
+    return bool(match) and float(match.group(1)) > 0
+
+
+def native_problems(text, adapter, state=None):
+    """(problems, unverified) for a native U1 file. Both are lists of strings; [] when not native."""
+    if not is_native(text):
+        return [], []
+    name, count = adapter.label, adapter.tool_count
+    cmds = _commands(text)
+    problems, unverified = [], []
+    live = (state or {}).get("snapmaker_live") or {}
+
+    starts = [(n, line) for n, line in cmds if re.match(r"PRINT_START\b", line)]
+    if len(starts) != 1:
+        problems.append(f"a {name} native file must call PRINT_START exactly once, found {len(starts)}")
+    for _, line in starts:
+        if line != "PRINT_START":
+            problems.append(f"PRINT_START takes no arguments on a {name} (the firmware macro ignores them, "
+                            f"so {line!r} would set no temperature)")
+    if starts:
+        # Only the slicer's setup lines may come first. Anything else (a move, a heater, a tool change, or
+        # any firmware macro, many of which move or heat) runs before PRINT_START has homed and heated.
+        early = next((line for n, line in cmds if n < starts[0][0] and not _SPOOL_ONLY.match(line)), None)
+        if early is not None:
+            problems.append(f"{early.split()[0]} comes before PRINT_START; only the slicer's setup lines "
+                            "(object labels, progress, fan, units and modes) may run first")
+    ends = [(n, line) for n, line in cmds if re.match(r"PRINT_END\b", line)]
+    if len(ends) != 1 or (ends and ends[0][1] != "PRINT_END"):
+        problems.append(f"a {name} native file must end with one bare PRINT_END, found {len(ends)}")
+    elif starts and ends[0][0] < starts[0][0]:
+        problems.append("PRINT_END comes before PRINT_START")
+    elif any(_AFTER_END.match(line) and n > ends[0][0] for n, line in cmds):
+        problems.append("extrusion, heating, a tool change or an SM_* macro follows PRINT_END")
+
+    # Tool indexes stay on the four heads.
+    seen = set()
+    for _number, line in cmds:
+        if re.fullmatch(r"T\d+", line):
+            seen.add(int(line[1:]))
+        for token in re.findall(r"\bT(-?\d+)\b", line) if re.match(r"M10[49]\b", line) else ():
+            seen.add(int(token))
+        for key, value in _args(line).items():
+            if key in ("EXTRUDER", "INDEX") and line.startswith("SM_") and re.fullmatch(r"[-+]?\d+", value):
+                seen.add(int(value))
+    bad = sorted(t for t in seen if not 0 <= t < count)
+    if bad:
+        problems.append(f"{name} has toolheads T0-T{count - 1}; the file uses " + ", ".join(f"T{t}" for t in bad))
+
+    # Klipper's own heater commands are never written by Snapmaker's Orca and are not range-checked here.
+    for _, line in cmds:
+        if re.match(r"(?:SET_HEATER_TEMPERATURE|TEMPERATURE_WAIT)\b", line):
+            problems.append(f"{line.split()[0]} sets a heater outside the checked M104/M109/M140/M190 commands; "
+                            f"a {name} native file must use those")
+            break
+
+    # Nozzle targets per tool: a bare T/M104 S/M109 S applies to the selected head.
+    normal = _tool_values(text, "nozzle_temperature", count)
+    initial = _tool_values(text, "nozzle_temperature_initial_layer", count)
+    ceiling = max(live.get("extruder_max_temp") or 0, 0) or float(adapter.fact("max_hotend_c"))
+    selected, targets = None, {}
+    for _, line in cmds:
+        if re.fullmatch(r"T\d+", line):
+            selected = int(line[1:])
+        elif re.match(r"M10[49]\b", line):
+            tool = _param(line, "T")
+            tool = int(tool) if tool is not None else selected
+            # M109 R is also a target (wait while cooling too), so both S and R are checked.
+            for value in (_param(line, "S"), _param(line, "R")):
+                if value is not None and value > 0:
+                    targets.setdefault(tool, []).append(value)
+    first_tool = next((int(line[1:]) for _, line in cmds if re.fullmatch(r"T\d+", line)), None)
+    if first_tool is None:
+        problems.append("no T<n> line selects a toolhead; the file would print with whichever head is active")
+    if not (normal and initial):
+        problems.append("the file's nozzle_temperature and nozzle_temperature_initial_layer do not give one value "
+                        "per toolhead, so no head's heater target can be checked against its profile")
+    for tool, values in targets.items():
+        if tool is None:
+            problems.append("a heater command names no toolhead and none is selected yet")
+            continue
+        if not 0 <= tool < count:
+            continue  # already reported above as an out-of-range tool
+        if max(values) > ceiling + 1e-3:
+            problems.append(f"T{tool} is heated to {max(values):g} C, over the {ceiling:g} C ceiling")
+        if normal and initial:
+            allowed = max(normal[tool], initial[tool], _PREHEAT_FLOOR_C)
+            if max(values) > allowed + 1e-3:
+                problems.append(f"T{tool} is heated to {max(values):g} C but its profile prints at "
+                                f"{max(normal[tool], initial[tool]):g} C")
+    if first_tool is not None and not 0 <= first_tool < count:
+        first_tool = None  # already reported above as an out-of-range tool
+    # Every head the file selects must reach a printing temperature, not only the first one, and before that
+    # head first extrudes: a target set only after a cold head has printed does not count. A head first used
+    # after the first layer is heated by Orca to its nozzle_temperature, so either profile value counts.
+    used_heads = sorted({int(line[1:]) for _, line in cmds if re.fullmatch(r"T\d+", line)} & set(range(count)))
+    if normal and initial:
+        def shown(tool):
+            return f"first-layer {initial[tool]:g} C" + (
+                f" or printing {normal[tool]:g} C" if not math.isclose(initial[tool], normal[tool]) else "")
+
+        def reaches(tool, values):
+            return any(math.isclose(v, w, abs_tol=1e-3) for v in values for w in (initial[tool], normal[tool]))
+
+        # Per head, the latest target and whether an M109 waited for it: M104 only sets a target, so a head
+        # counts as heated only when its latest target is a profile value that an M109 waited for.
+        selected, latest, waited, judged, blind = None, {}, {}, set(), False
+        for _, line in cmds:
+            if re.fullmatch(r"T\d+", line):
+                selected = int(line[1:])
+            elif re.match(r"M10[49]\b", line):
+                tool = _param(line, "T")
+                tool = int(tool) if tool is not None else selected
+                value = next((v for v in (_param(line, "R"), _param(line, "S")) if v is not None), None)
+                if value is not None:
+                    latest[tool], waited[tool] = value, line.startswith("M109")
+            elif selected is None and not blind and _extrudes(line):
+                blind = True
+                problems.append("filament is extruded before any T<n> line selects a toolhead, so the head "
+                                "and its temperature are unknown")
+            elif selected in used_heads and selected not in judged and _extrudes(line):
+                judged.add(selected)
+                if selected not in latest or not reaches(selected, [latest[selected]]):
+                    problems.append(f"T{selected} extrudes before it is heated to its {shown(selected)}")
+                elif not waited[selected]:
+                    problems.append(f"T{selected} extrudes after an M104 sets its {latest[selected]:g} C target "
+                                    "but before an M109 waits for it")
+        for tool in used_heads:
+            if tool not in judged and not reaches(tool, targets.get(tool, [])):
+                problems.append(f"T{tool} is never heated to its {shown(tool)}")
+
+    # Purge macros: the firmware default of 250 C is not a PLA temperature.
+    for _, line in cmds:
+        match = re.match(r"SM_PRINT_START_LINE(?:_EXTRUDER_(\d))?\b", line)
+        if not match:
+            continue
+        args = _args(line)
+        if match.group(1) is None and "TARGET_TEMP" not in args:
+            continue  # the dispatcher macro does nothing without TARGET_TEMP
+        try:
+            temp = float(args["TARGET_TEMP"]) if "TARGET_TEMP" in args else _DEFAULT_START_LINE_TEMP
+        except ValueError:
+            problems.append(f"{line!r}: TARGET_TEMP is not a number")
+            continue
+        head = int(match.group(1)) if match.group(1) is not None else (
+            int(args["INDEX"]) if args.get("INDEX", "").isdigit() else first_tool)
+        want = initial[head] if (initial and head is not None and 0 <= head < count) else None
+        if want is None or not math.isclose(temp, want, abs_tol=1e-3):
+            shown = "firmware default 250 C" if "TARGET_TEMP" not in args else f"{temp:g} C"
+            problems.append(f"purge line {line!r} heats to {shown}, not the first-layer temperature"
+                            + (f" {want:g} C" if want is not None else ""))
+
+    # Preheat macro: TEMP heats the named head like an M104 would, so it is held to the same ceiling and profile.
+    for _, line in cmds:
+        if not re.match(r"SM_PRINT_EXTRUDER_PREHEAT\b", line):
+            continue
+        args = _args(line)
+        head = int(args["EXTRUDER"]) if re.fullmatch(r"\d+", args.get("EXTRUDER", "")) else None
+        if head is None or not 0 <= head < count:
+            continue  # no head to hold it to; an out-of-range one is already reported above
+        if "TEMP" not in args:
+            unverified.append(f"{line!r} gives no TEMP, so the firmware's preheat temperature for T{head} "
+                              "cannot be checked")
+            continue
+        try:
+            temp = float(args["TEMP"])
+        except ValueError:
+            temp = math.nan
+        if not math.isfinite(temp):
+            problems.append(f"{line!r}: TEMP is not a number")
+            continue
+        if temp > ceiling + 1e-3:
+            problems.append(f"{line!r} preheats T{head} to {temp:g} C, over the {ceiling:g} C ceiling")
+        elif normal and initial and temp > max(normal[head], initial[head], _PREHEAT_FLOOR_C) + 1e-3:
+            problems.append(f"{line!r} preheats T{head} to {temp:g} C but its profile prints at "
+                            f"{max(normal[head], initial[head]):g} C")
+
+    # Only T<n> selects a head for this job. Native Orca starts invoke EXTRUDER=0..3 helper macros on every
+    # print; live U1 firmware gates them on print_task_config.extruders_used, so macro arguments alone do not
+    # establish that a head is used and must not force material/sensor checks on idle heads.
+    used = sorted({int(line[1:]) for _, line in cmds if re.fullmatch(r"T\d+", line)} & set(range(count)))
+    selected_heads = set(used)
+    helper_heads = set()
+    for _, line in cmds:
+        if line.startswith("SM_"):
+            for key, value in _args(line).items():
+                if key in ("EXTRUDER", "INDEX") and value.isdigit() and int(value) < count:
+                    helper_heads.add(int(value))
+    flagged = live.get("extruders_used")
+    if isinstance(flagged, (list, tuple)):
+        used = sorted(selected_heads | {tool for tool in helper_heads
+                                        if tool < len(flagged) and flagged[tool] is True})
+    elif helper_heads - selected_heads:
+        unverified.append("SM_* helper arguments mention additional heads, but without live "
+                          "extruders_used flags their use cannot be determined")
+    materials = live.get("tool_materials") or {}
+    embedded = job_checks.embedded_materials(text)
+    if materials and not embedded and used:
+        # A live read was supplied but the file records no filament_type, so it cannot be matched: refuse.
+        problems.append("the file records no filament_type, so the printer's reported material on "
+                        + ", ".join(f"T{tool}" for tool in used) + " cannot be matched")
+    elif materials and embedded and used:
+        from ...core.printer_state import same_material
+        for tool in used:
+            # One recorded filament (a single-filament project) applies to whichever head prints it.
+            listed = embedded[0] if len(embedded) == 1 else (embedded[tool] if tool < len(embedded) else None)
+            loaded = materials.get(tool, materials.get(str(tool)))
+            if listed is None or not loaded or not same_material(listed, loaded):
+                problems.append(f"T{tool} is sliced for {listed!r} but the printer reports {loaded!r} on that head")
+    elif used:
+        unverified.append("loaded material per head was not supplied from the printer, so "
+                          + ", ".join(f"T{tool}" for tool in used)
+                          + " material is checked only against the recorded spool")
+    flagged = live.get("extruders_used")
+    if any(line.startswith(("SM_PRINT_AUTO_FEED", "SM_PRINT_EXTRUDER_PREHEAT", "SM_PRINT_CHECK_SWITCH"))
+           for _, line in cmds):
+        if flagged is None:
+            unverified.append("SM_PRINT_AUTO_FEED, _EXTRUDER_PREHEAT and _CHECK_SWITCH_EXTRUDER act only on heads "
+                              "flagged in print_task_config.extruders_used; the file cannot show they are set")
+        else:
+            for tool in used:
+                if not (tool < len(flagged) and flagged[tool]):
+                    problems.append(f"print_task_config.extruders_used does not flag T{tool}; the firmware would "
+                                    "skip its auto-feed and preheat")
+    return problems, unverified
