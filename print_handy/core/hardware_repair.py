@@ -395,6 +395,40 @@ def plan(printer_id, supplied=None, *, view=None, adapter=None, replace=False,
     return result
 
 
+def _interrupted_meta(record_path):
+    try:
+        value = json.loads(_meta_path(record_path).read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _interrupted_replace_landed(record_path, raw, state=None):
+    """True when an interrupted repair's facts remain, even if later writes changed the bytes."""
+    meta = _interrupted_meta(record_path)
+    if not meta:
+        return False
+    if _sha(raw) == meta.get("applied_sha256"):
+        return True
+    changes = meta.get("changes", [])
+    if not isinstance(state, dict):
+        return False
+    # A key migration is transaction metadata, not a repaired fact. Its target can
+    # be recognized independently of ordinary fact changes (including a migration
+    # only repair whose journal contains no fact-level ``to`` entries).
+    migrations = [c for c in changes if c.get("action") == "rename legacy slots key"]
+    facts = [c for c in changes if "to" in c and c not in migrations]
+    from .filament_color import adopt_renamed_slots_key
+    # Landed means the record already carries only the current key: adopting it changes nothing.
+    renamed = "filament_slots" in state and adopt_renamed_slots_key(copy.deepcopy(state)) == state
+    migration_landed = all(
+        renamed and ("to" not in change or state.get("filament_slots") == change["to"])
+        for change in migrations
+    )
+    return bool(changes) and migration_landed and all(
+        _get(state, change["fact"]) == change["to"] for change in facts)
+
+
 def _slot_stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
@@ -417,7 +451,16 @@ def apply(printer_id, supplied=None, *, view=None, adapter=None, replace=False,
         if blocking:
             raise RepairError("; ".join(blocking) + ". Nothing changed")
         if result.get("interrupted") and not result["changes"]:
-            # The interrupted run's replace already landed: finish by dropping the journal.
+            # Complete the prior transaction only after recognizing that its replace landed.
+            # A later slot write changes the record hash, so keep selective rollback enabled.
+            state, raw = _read(record_path)
+            prior_meta = _interrupted_meta(record_path)
+            if (raw is not None and prior_meta and
+                    _interrupted_replace_landed(record_path, raw, state)):
+                prior_meta["selective_rollback"] = bool(
+                    prior_meta.get("selective_rollback") or
+                    _sha(raw) != prior_meta.get("applied_sha256"))
+                printer_state.atomic_write_json(_meta_path(record_path), prior_meta)
             journal.unlink(missing_ok=True)
             result["completed_interrupted_repair"] = True
             return result
@@ -426,15 +469,38 @@ def apply(printer_id, supplied=None, *, view=None, adapter=None, replace=False,
         candidate = result["candidate"]
         state, raw = _read(record_path)
         had_file = raw is not None
-        if had_file and not result.get("interrupted"):
+        prior_meta = _interrupted_meta(record_path) if result.get("interrupted") else None
+        resumed_landed = bool(had_file and result.get("interrupted") and
+                              _interrupted_replace_landed(record_path, raw, state))
+        if had_file and not resumed_landed:
+            # Save what is on disk now. After an interrupted run whose replace never landed, the
+            # record may hold writes (a slot assignment) made since; the older backup would erase
+            # them on rollback.
             _write_bytes(backup, raw)
         printer_state.atomic_write_json(journal, {"stamp": _slot_stamp(), "had_record": had_file,
                                                   "backup": backup.name if had_file else None,
                                                   "state": "started"})
+        # Keep transaction-level slot-key migration metadata even when it has no
+        # fact-level ``to`` value; rollback needs it to restore the legacy key.
+        changes = [c for c in result["changes"]
+                   if "to" in c or c.get("action") == "rename legacy slots key"]
+        if resumed_landed and prior_meta:
+            # This is still the original repair transaction. Keep its original changes and backup;
+            # the new candidate may include slot writes made after the first replace.
+            # Key by fact and action so the prior slot-key migration entry (no ``to``) is kept
+            # alongside the fact changes; the landed check needs it after later slot writes.
+            by_fact = {(c["fact"], c.get("action")): c for c in prior_meta.get("changes", [])
+                       if "to" in c or c.get("action") == "rename legacy slots key"}
+            for change in changes:
+                by_fact.setdefault((change["fact"], change.get("action")), change)
+            changes = list(by_fact.values())
+        prior_applied_sha = prior_meta.get("applied_sha256") if resumed_landed and prior_meta else None
         printer_state.atomic_write_json(_meta_path(record_path), {
             "had_record": had_file, "applied_sha256": _sha(_serialized(candidate)),
-            "backup_sha256": _sha(raw) if had_file else None,
-            "changes": [c for c in result["changes"] if "to" in c]})
+            "backup_sha256": (prior_meta.get("backup_sha256") if resumed_landed and prior_meta
+                              else _sha(raw) if had_file else None),
+            "selective_rollback": bool(resumed_landed and _sha(raw) != prior_applied_sha),
+            "changes": changes})
         printer_state.atomic_write_json(record_path, candidate)
         journal.unlink(missing_ok=True)
         result["applied"] = True
@@ -485,7 +551,11 @@ def _revert_facts(record_path, meta):
     for change in reversed(meta.get("changes", [])):
         fact = change["fact"]
         if "to" not in change:
-            continue                             # a key migration, not a written fact: nothing to revert
+            # A legacy slot-key rename is not a repaired fact: the runtime adopts the old key on
+            # every read, and putting the old key back here would either drop slot writes made
+            # since or restore a stale slot map. A selective rollback keeps the current slots
+            # under the current key; only a full restore of the saved bytes brings the old key back.
+            continue
         if _get(state, fact) != change["to"]:
             kept.append(fact)                    # changed again since the repair: leave it
             continue
@@ -537,8 +607,9 @@ def rollback(printer_id):
             raise RepairError("there is nothing saved to roll back to. Nothing changed")
         had_record = (meta or info or {}).get("had_record", backup.exists())
         current = record_path.read_bytes() if record_path.exists() else None
-        unchanged = (meta is None or current is None or
-                     _sha(current) in (meta.get("applied_sha256"), meta.get("backup_sha256")))
+        unchanged = (not (meta or {}).get("selective_rollback") and
+                     (meta is None or current is None or
+                      _sha(current) in (meta.get("applied_sha256"), meta.get("backup_sha256"))))
         kept = []
         if not unchanged:
             _reverted, kept = _revert_facts(record_path, meta)
@@ -573,12 +644,16 @@ def record_nozzle_from_printer(printer_id, *, opener=None):
     adapter = printers.get(settings.by_id(printer_id)["model"], view)
     supplied = {"printer_nozzle_diameter_mm": diameter}
     preview = plan(printer_id, supplied, view=view, adapter=adapter)
-    if preview["conflicts"]:              # decided before anything is written
-        conflict = preview["conflicts"][0]
+    result = preview
+    if not preview["conflicts"]:
+        # apply() plans again under the record's lock; a discovery that lost a race meets the
+        # winner's value there, and its conflicts must be refused too, not reported as recorded.
+        result = apply(printer_id, supplied, view=view, adapter=adapter)
+    if result["conflicts"]:
+        conflict = result["conflicts"][0]
         raise RepairError(f"the record already says {conflict['recorded']!r} for {conflict['fact']}, "
                           f"but the printer reports {diameter:g} mm; run `printer_state repair "
                           f"--printer {printer_id} --from-printer --replace --apply` if the printer is right")
-    apply(printer_id, supplied, view=view, adapter=adapter)
     return f"Recorded the {diameter:g} mm nozzle the printer reports."
 
 
