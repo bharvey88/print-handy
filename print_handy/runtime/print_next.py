@@ -101,6 +101,71 @@ def load_plan(plan_id: str, plans_dir: Path | None = None) -> dict[str, Any]:
     return plan
 
 
+def _printer_name(printer_id: Any) -> str:
+    """The roster name of a printer, else its id."""
+    try:
+        return str(settings.by_id(str(printer_id)).get("name") or printer_id)
+    except settings.SettingsError:
+        return str(printer_id)
+
+
+def distribution_elsewhere(plan: Mapping[str, Any], part: Mapping[str, Any]) -> str | None:
+    """Why a next-plate start must not start this plate's own G-code, or None when it may.
+
+    A next-plate start runs the plate's own G-code on the printer its JOB.json
+    names. A plate that a recorded distribution (#2037) assigned to another
+    printer is started only there, through ``distribution-plan --start``, with
+    its own bed-clear confirmation for that printer. That holds whatever the
+    assignment's state (proposed, prepared, failed or print_failed), and it
+    fails closed: when the plate's own printer cannot be read, a plate with an
+    assignment is not started from here. A plate kept on its own printer whose
+    is started here only while its assignment is prepared: not before
+    --prepare has checked its G-code against its assigned tool, not when that
+    check failed (a tool mismatch, an unusable slice), and not after its
+    distribution start failed or was cancelled, until --prepare passes again.
+    """
+    own = next((p for p in plan.get("parts") or () if isinstance(p, dict) and str(p.get("id")) == str(part.get("id"))),
+               part)
+    kept = own.get("distribution_assignment")
+    if not isinstance(kept, dict):
+        return None
+    if kept.get("state") in ("starting", "started", "start_uncertain"):
+        # This plate was sent to start on its distribution printer; a next-plate start here
+        # would print it a second time.
+        return (f"{part.get('label') or part.get('id')} was already sent to start on printer "
+                f"{kept.get('printer_id')} through its distribution; it is not started again here")
+    from ..jobs import store
+
+    try:
+        job = json.loads(Path(str(own.get("job_json") or part.get("job_json"))).read_text(encoding="utf-8"))
+        here = store._job_printer_id(job) if isinstance(job, dict) else None
+    except (OSError, ValueError, TypeError, settings.SettingsError):
+        here = None
+    if here is not None and str(kept.get("printer_id")) == str(here):
+        if kept.get("state") == "failed":
+            # Preparing it here failed, for instance because its own G-code was sliced for another
+            # tool than the one that holds its material now: starting that G-code would print from
+            # the wrong tool, so it waits until the cause is fixed and --prepare passes.
+            return (f"{part.get('label') or part.get('id')} could not be prepared for "
+                    f"{_printer_name(here)}: {kept.get('failure') or 'its preparation failed'}. "
+                    f"Fix that and run distribution-plan {plan.get('plan_id')} --prepare again")
+        if kept.get("state") == "print_failed":
+            # Its distribution start failed or was cancelled: like distribution-plan --start, a new
+            # try waits for --prepare to check its G-code again and for a fresh bed-clear approval.
+            return (f"{part.get('label') or part.get('id')}'s print on {_printer_name(here)} failed. "
+                    f"Run distribution-plan {plan.get('plan_id')} --prepare again before a new start")
+        if kept.get("state") != "prepared":
+            # Recorded but not prepared yet: --prepare has not checked that its own G-code was sliced
+            # for the tool the distribution gave it, so it may print from the wrong tool.
+            return (f"{part.get('label') or part.get('id')} is kept on {_printer_name(here)} by its recorded "
+                    f"distribution but is not prepared yet. Run distribution-plan {plan.get('plan_id')} "
+                    "--prepare before starting it")
+        return None
+    return (f"{part.get('label') or part.get('id')} is assigned to {_printer_name(kept.get('printer_id'))} by its "
+            f"recorded distribution; start it there with distribution-plan {plan.get('plan_id')} --start "
+            f"{part.get('id')} and its own bed-clear confirmation")
+
+
 def resolve_next(plan: Mapping[str, Any], archive: Path | None = None, part_id: str | None = None) -> dict[str, Any]:
     """Return the exact artifact (the next required plate, or ``part_id``), or raise NextPlateError. Read only."""
     archive = (archive or ARCHIVE).resolve()
@@ -109,15 +174,14 @@ def resolve_next(plan: Mapping[str, Any], archive: Path | None = None, part_id: 
         if part_id is not None:
             raise NextPlateError(f"plate {part_id} is already complete or is not part of this plan")
         raise NextPlateError("every required part is already complete")
+    if part_id is None:
+        # The next plate this printer may start: a plate a recorded distribution assigned to another
+        # printer is skipped here and started there.
+        found = next((row for row in remaining_parts(plan) if distribution_elsewhere(plan, row[0]) is None), found)
     part, done = found
-    own = next((p for p in plan.get("parts") or () if isinstance(p, dict) and str(p.get("id")) == str(part.get("id"))),
-               part)
-    sent = own.get("distribution_assignment")
-    if isinstance(sent, dict) and sent.get("state") in ("starting", "started", "start_uncertain"):
-        # #2037: this plate was sent to start on its distribution printer; a next-plate start here
-        # would print it a second time.
-        raise NextPlateError(f"{part['label']} was already sent to start on printer {sent.get('printer_id')} "
-                             "through its distribution; it is not started again here")
+    elsewhere = distribution_elsewhere(plan, part)
+    if elsewhere:
+        raise NextPlateError(elsewhere)
     if not has_exact_start_target(part):
         raise NextPlateError(f"the plan does not record the exact sliced file for {part['label']}")
     job_path = Path(str(part["job_json"])).expanduser().resolve()
@@ -558,8 +622,12 @@ def take_start_message(filename: str, now: float | None = None) -> str | None:
 def question_text(target: Mapping[str, Any]) -> str:
     copy = f" (copy {target['copy']} of {target['quantity']})" if target["quantity"] > 1 else ""
     where = f", {target['where']}" if target["where"] else ""
+    # The printer the start runs on (#2037): with plates of one project on several printers, the
+    # confirmation names the bed to clear.
+    printer_id = _target_printer_id(target)
+    on = f" on {print_name.chat_safe(_printer_name(printer_id))}" if printer_id else ""
     return (f"Next plate for {print_name.chat_label(target['title'])}: "
-            f"{print_name.chat_safe(target['label'])}{copy}{where}.\n"
+            f"{print_name.chat_safe(target['label'])}{copy}{where}{on}.\n"
             "Starting uploads and prints immediately. Confirm the bed is clear.")
 
 
