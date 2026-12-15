@@ -1,7 +1,7 @@
 """Cross-origin real-Bambu-Studio tests (#1525): genuine foreign projects, Bambu Studio as destination.
 
 Skipped unless PRINT_HANDY_REAL_SLICER=1 and PRINT_HANDY_REAL_BAMBU=1; CI's Slicer test (bambu) job runs
-this file next to tests/slicer/test_bambu_real_a1.py, with the pinned Flathub Bambu Studio 2.8.2.61 as the
+this file next to tests/slicer/test_bambu_real_a1.py, with the pinned Flathub Bambu Studio 2.9.2.65 as the
 configured [bambu] command and the A1 templates generated from the pinned OrcaSlicer bundle's resources
 (profiles.install, production identities only), exactly like that file. Inside the gate there are no
 further skips: a missing slicer, resources folder or fixture fails.
@@ -41,7 +41,7 @@ pytestmark = pytest.mark.skipif(not (REAL and REAL_BAMBU),
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "corpus" / "producer-fixtures"
 # The Bambu Studio the CI leg deploys (Flathub commit pinned in ci.yml, slicer-test-bambu).
-BAMBU_VERSION = "02.08.02.61"
+BAMBU_VERSION = "02.09.02.65"
 CUBE_MM = 20.0
 
 # fixture -> what the production readers must report for it (the producer proof the Orca file asserts too).

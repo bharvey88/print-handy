@@ -36,8 +36,8 @@ defaults:
 # these). ORCA_BUNDLE_VERSION is the one build docker/orca-prebuilt.sh ships (the stable channel);
 # tests/test_orca_pins.py fails when the two disagree or a pin is copied into a job.
 env:
-  ORCA_BUNDLE_VERSION: 2.5.3
-  ORCA_BUNDLE_SHA256: d962ba1d1c34a5806aa940d891977d6836729023c13e238cdb481715e182e365
+  ORCA_BUNDLE_VERSION: 2.5.4
+  ORCA_BUNDLE_SHA256: 1e932c89aa6c843cdb0f509a18e09d9bfca795c0215d68f1679cb1167a1d5b16
   ORCA_RUNTIME_REF: runtime/org.gnome.Platform/x86_64/50
   # Flathub ostree commit of that runtime (Build of the GNOME Runtime from 50.6-18-g0ed65ce92,
   # 2026-10-28), recorded from `flatpak remote-info flathub runtime/org.gnome.Platform/x86_64/50`.
@@ -900,9 +900,10 @@ jobs:
     env:
       ORCA_FLATPAK_APP_ID: com.orcaslicer.OrcaSlicer
       BAMBU_FLATPAK_APP_ID: com.bambulab.BambuStudio
-      # Flathub ostree commit of com.bambulab.BambuStudio v2.8.2.61 (recorded from
+      # Flathub ostree commit of com.bambulab.BambuStudio v2.9.2.65 (recorded from
       # `flatpak info --show-commit`); the install step deploys exactly this commit.
-      BAMBU_FLATPAK_COMMIT: "68a634d4d733ce7acf79009095db6f7ca76625f0eb810eef1e92dc7adeba7852"
+      # Flathub stopped serving the earlier 2.8.2.61 pin (68a634d4...) in December 2026.
+      BAMBU_FLATPAK_COMMIT: "150e6d9112efb8e1362bec4ce80753ff3d8031708ab1564916a81c6543b2aed5"
       PRINT_HANDY_REAL_SLICER: "1"
       PRINT_HANDY_REAL_BAMBU: "1"
     steps:
@@ -933,6 +934,10 @@ jobs:
           if ! flatpak info --user --show-ref "$BAMBU_FLATPAK_APP_ID" >/dev/null 2>&1; then
             sh scripts/flathub-retry.sh flatpak install --user -y --noninteractive flathub "$BAMBU_FLATPAK_APP_ID"
           fi
+          # Name what Flathub serves before pinning: Flathub drops old commits, and when the
+          # pin is gone this line is the build to re-pin to.
+          echo "Bambu Studio before pinning: $(flatpak info --user --show-commit "$BAMBU_FLATPAK_APP_ID")"
+          flatpak info --user "$BAMBU_FLATPAK_APP_ID" | grep -E 'Version|Ref' || true
           # Deploy exactly the pinned commit (a no-op when the install already is the
           # pin, a downgrade when Flathub has moved on), then prove what is deployed.
           sh scripts/flathub-retry.sh flatpak update --user -y --noninteractive --commit="$BAMBU_FLATPAK_COMMIT" "$BAMBU_FLATPAK_APP_ID"
