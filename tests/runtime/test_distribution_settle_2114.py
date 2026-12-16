@@ -148,10 +148,27 @@ def test_late_answer_after_print_record_is_refused_by_name(world, printer, monke
 def test_failed_record_after_operator_saw_start_returns_to_pending(world, printer, monkeypatch, capsys):
     _uncertain(world, printer, monkeypatch, capsys)
     _run(monkeypatch, capsys, "--settle", "plate2", "--started")
-    print_records.update_multipart_plan({"multipart_plan_id": PLAN_ID, "part_id": "plate2", "success": False,
-                                         "started_at": "2026-12-12T21:00:00Z", "completed_at": "2026-12-12T22:00:00Z"})
+    print_records.update_multipart_plan({"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a", "success": False,
+                                         "started_at": print_records.utc_now(),
+                                         "completed_at": print_records.utc_now()})
     row = _assigned()["plate2"]
     assert row["state"] == "print_failed" and row["approval"] == "pending"
+
+
+def test_completion_only_failure_after_start_window_does_not_fail_active_plate(world, printer, monkeypatch, capsys):
+    from datetime import datetime, timedelta, timezone
+
+    _uncertain(world, printer, monkeypatch, capsys)
+    _run(monkeypatch, capsys, "--settle", "plate2", "--started")
+    row = _assigned()["plate2"]
+    approved = print_records._timestamp(row["start"]["approved_at"])
+    assert approved is not None
+    later = datetime.fromtimestamp(approved, timezone.utc) + timedelta(seconds=distribution_start._START_WINDOW_S + 1)
+    completed_at = later.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    print_records.update_multipart_plan({"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+                                         "success": False, "completed_at": completed_at})
+    assert _assigned()["plate2"]["state"] == "started"
 
 
 def test_settled_not_started_plate_can_be_reassigned(world, printer, down, monkeypatch, capsys):
@@ -307,3 +324,62 @@ def test_a_completion_during_a_settlement_is_not_lost(world, printer, monkeypatc
     parts = {p["id"]: p for p in _plan()["parts"]}
     assert parts["plate3"]["status"] == "completed"
     assert parts["plate2"][ASSIGNED]["state"] == "started"
+
+
+def test_stuck_started_plate_can_be_cleared_with_settle_failed_and_claim_safety(
+        world, printer, down, monkeypatch, capsys):
+    claim2 = _uncertain(world, printer, monkeypatch, capsys, plate="plate2")
+    _run(monkeypatch, capsys, "--settle", "plate2", "--started")
+    assert _assigned()["plate2"]["state"] == "started" and claim2.is_file()
+
+    # Start plate3 cleanly too so we keep a sibling claim and verify --failed on interruption + reassign.
+    printer.says(start_tests.OK_LINE, code=0)
+    assert _start(monkeypatch, capsys, "plate3", _sha("plate3"))[0] is None
+    claim3 = print_next.claim_path({"plan_id": PLAN_ID, "part_id": "plate3", "copy": 1,
+                                    "gcode_sha256": _sha("plate3")}, printer.claims)
+    assert claim3.is_file()
+
+    assert "--settle plate2 --failed" in _run(monkeypatch, capsys, "--settle", "plate2")
+    with pytest.raises(SystemExit, match="--failed requires --settle"):
+        monkeypatch.setattr(sys, "argv", ["model_job", "distribution-plan", PLAN_ID, "--failed"])
+        jobs_cli.main()
+    with pytest.raises(SystemExit, match="plate plate1 is prepared, not started"):
+        _run(monkeypatch, capsys, "--settle", "plate1", "--failed")
+
+    # A corrupt claim is refused and leaves both the plan and the claim untouched.
+    original_claim2 = claim2.read_text(encoding="utf-8")
+    claim2.write_text("not json", encoding="utf-8")
+    with pytest.raises(distribution_settle.DistributionError, match="could not verify the start claim"):
+        distribution_settle.command(PLAN_ID, "plate2", "failed")
+    assert _assigned()["plate2"]["state"] == "started" and claim2.read_text(encoding="utf-8") == "not json"
+    claim2.write_text(original_claim2, encoding="utf-8")
+
+    # Settling plate2 --failed moves it to print_failed, releases only claim2, and allows --prepare + --start.
+    result = json.loads(_run(monkeypatch, capsys, "--settle", "plate2", "--failed", "--json"))
+    assert result["state"] == "print_failed" and result["approval"] == "pending" and result["claim_released"] is True
+    row2 = _assigned()["plate2"]
+    assert row2["state"] == "print_failed" and row2["approval"] == "pending"
+    assert row2["last_start"]["outcome"] == "failed" and row2["print_failure"]["settled_by"] == "operator"
+    assert not claim2.exists() and claim3.is_file()
+
+    _run(monkeypatch, capsys, "--prepare")
+    assert _assigned()["plate2"]["state"] == "prepared"
+    assert _start(monkeypatch, capsys, "plate2", _sha("plate2"))[0] is None
+
+    # Interruption before plan write on plate3 releases claim3 and stays idempotently repeatable, then allows --reassign.
+    real_write = distribution_settle._write
+
+    def interrupted(_path, _plan):
+        raise RuntimeError("interrupted before the plan write")
+
+    monkeypatch.setattr(distribution_settle, "_write", interrupted)
+    with pytest.raises(RuntimeError, match="interrupted before the plan write"):
+        distribution_settle.command(PLAN_ID, "plate3", "failed")
+    assert _assigned()["plate3"]["state"] == "started" and not claim3.exists()
+
+    monkeypatch.setattr(distribution_settle, "_write", real_write)
+    again = json.loads(distribution_settle.command(PLAN_ID, "plate3", "failed", as_json=True))
+    assert again["state"] == "print_failed" and again["claim_released"] is False
+    down.update({"u1-a": "busy", "u1-b": "offline"})
+    assert reassign_tests._move(monkeypatch, capsys, "plate3")[0] is None
+    assert _assigned()["plate3"]["printer_id"] == "ad5x-a" and _assigned()["plate3"]["state"] == "proposed"

@@ -144,6 +144,54 @@ def plan_link(job: Mapping[str, Any], gcode: Path) -> tuple[dict[str, Any], dict
     return None
 
 
+_CLOCK_SKEW_S = 60.0
+# The longest a print-now start runs; matches distribution_settle.LIVE_START_S.
+_START_WINDOW_S = (print_next.START_TIMEOUT_S + print_next.STOP_GRACE_S
+                   + print_next.STOP_REAP_TIMEOUT_S + _CLOCK_SKEW_S)
+_UNKNOWN_PRINTERS = frozenset(("", "unknown", "Klipper 3D Printer"))
+
+
+def _failure_matches_start(kept: Mapping[str, Any], data: Mapping[str, Any]) -> bool:
+    """Whether a failed print record belongs to this plate's current start (#2145)."""
+    start = kept.get("start") if isinstance(kept.get("start"), Mapping) else {}
+    expected_id = str(start.get("printer_id") or kept.get("printer_id") or "").strip()
+    if expected_id:
+        rec_pid = str(data.get("printer_id") or "").strip()
+        rec_printer = str(data.get("printer") or "").strip()
+        if rec_pid:
+            if rec_pid != expected_id:
+                return False
+        else:
+            if not rec_printer or rec_printer in _UNKNOWN_PRINTERS:
+                return False
+            if rec_printer.casefold() not in {expected_id.casefold(), _name(expected_id).casefold()}:
+                return False
+    approved = print_records._timestamp(start.get("approved_at"))
+    if approved is not None:
+        rec_start = print_records._timestamp(data.get("started_at"))
+        rec_done = print_records._timestamp(data.get("completed_at"))
+        # A later print on the same printer is not this start: the print began within the
+        # start's own window (its recorded outcome, or the longest a start may run).
+        outcome = print_records._timestamp(start.get("outcome_at"))
+        ceiling = outcome + _CLOCK_SKEW_S if outcome is not None else approved + _START_WINDOW_S
+        if rec_start is not None:
+            if rec_start < approved or rec_start > ceiling:
+                return False
+        elif rec_done is not None:
+            # No start time: place the print by its recorded duration. A print runs far longer
+            # than the start window, so the window bounds when it began, never when it ended.
+            duration = data.get("print_duration_seconds")
+            if isinstance(duration, bool) or not isinstance(duration, (int, float)) \
+                    or not 0 < duration < float("inf"):
+                return False
+            began = rec_done - float(duration)
+            if began < approved - _CLOCK_SKEW_S or began > ceiling:
+                return False
+        else:
+            return False
+    return True
+
+
 def note_print_failed(plan: dict[str, Any], part_id: str, data: Mapping[str, Any]) -> bool:
     """Mark a started plate whose print record failed; approval is pending again. True when changed."""
     for part in plan.get("parts") or ():
@@ -151,6 +199,8 @@ def note_print_failed(plan: dict[str, Any], part_id: str, data: Mapping[str, Any
             continue
         kept = part.get(ASSIGNMENT_KEY)
         if not isinstance(kept, dict) or kept.get("state") not in STARTED_STATES:
+            return False
+        if not _failure_matches_start(kept, data):
             return False
         part[ASSIGNMENT_KEY] = {**kept, "state": "print_failed", "approval": "pending",
                                 "print_failure": {"at": data.get("completed_at") or print_records.utc_now(),
@@ -233,17 +283,20 @@ def _source_claim(plan: Mapping[str, Any], part: Mapping[str, Any]) -> Path | No
 def _target(plan: Mapping[str, Any], part: Mapping[str, Any], artifact: Mapping[str, Any]) -> dict[str, Any]:
     """The start target for the plate's prepared G-code, in the shape print_next.start takes."""
     done = int(part.get("completed_quantity") or 0)
+    job_path = Path(str(artifact["job_json"])).expanduser().resolve()
+    sha = str(artifact["gcode_sha256"])
     try:
-        job = json.loads(Path(str(artifact["job_json"])).read_text(encoding="utf-8"))
+        job = json.loads(job_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise DistributionError(f"{part.get('id')}'s prepared job cannot be read ({exc})") from exc
     return {"plan_id": plan.get("plan_id"), "part_id": part["id"], "label": part.get("label") or part["id"],
-            "where": "", "title": job.get("title") or Path(str(artifact["job_json"])).parent.name,
-            # A later copy prints the same G-code again: print-now needs the reprint flag, with this
-            # copy's own bed-clear confirmation, as a next-plate copy does.
-            "copy": done + 1, "quantity": part.get("quantity") or 1, "reprint": done > 0,
+            "where": "", "title": job.get("title") or job_path.parent.name,
+            # Later copies and failed-copy retries print the same G-code again: print-now needs
+            # --reprint with this copy's fresh bed-clear confirmation when the approval was used.
+            "copy": done + 1, "quantity": part.get("quantity") or 1,
+            "reprint": done > 0 or print_next.retry_reprint_needed(plan, part, job_path, job, sha),
             "job_json": str(artifact["job_json"]), "gcode": str(artifact["gcode"]),
-            "gcode_sha256": artifact["gcode_sha256"]}
+            "gcode_sha256": sha}
 
 
 def _settle(plan_id: str, plate_id: str, sha: str, state: str, detail: str) -> dict[str, Any]:

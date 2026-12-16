@@ -14,6 +14,7 @@ import functools
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -230,8 +231,9 @@ def test_a_moved_plate_credits_only_its_own_plate_once_and_a_failed_print_needs_
     # Partial success: plate3 starts, then its print fails. It shows as failed and needs a new approval.
     code, _out = _start(monkeypatch, capsys, "plate3", _sha("plate3"))
     assert code is None
-    print_records.update_multipart_plan({**done, "part_id": "plate3", "success": False,
-                                         "started_at": "2026-12-12T22:10:00Z"})
+    print_records.update_multipart_plan({**done, "part_id": "plate3", "printer_id": "u1-b", "success": False,
+                                         "started_at": print_records.utc_now(),
+                                         "completed_at": print_records.utc_now()})
     row = _assigned()["plate3"]
     assert row["state"] == "print_failed" and row["approval"] == "pending"
     code, _out = _start(monkeypatch, capsys, "plate3", _sha("plate3"))
@@ -250,8 +252,8 @@ def test_a_failed_print_on_its_own_printer_gets_one_new_try_only_after_its_start
     sha = _sha("plate1")
     code, _out = _start(monkeypatch, capsys, "plate1", sha)
     assert code is None
-    print_records.update_multipart_plan({"multipart_plan_id": PLAN_ID, "part_id": "plate1", "success": False,
-                                         "started_at": "2026-12-12T21:00:00Z"})
+    print_records.update_multipart_plan({"multipart_plan_id": PLAN_ID, "part_id": "plate1", "printer_id": "ad5x-a", "success": False,
+                                         "started_at": print_records.utc_now()})
     assert _assigned()["plate1"]["state"] == "print_failed"
     # Regression: the next-plate path offered the failed plate and started its old G-code without
     # --prepare or a new approval. It is neither offered, named nor picked bare until --prepare passes.
@@ -360,3 +362,126 @@ def test_each_copy_of_a_distributed_plate_with_quantity_two_gets_its_own_start(w
     assert _assigned()["plate2"]["state"] == "started"
     code, _out = _start(monkeypatch, capsys, "plate2", sha)
     assert "already complete" in code and len(printer.sent()) == 2
+
+
+def test_failed_copy_retry_passes_reprint_when_approval_was_used(world, printer, monkeypatch, capsys, tmp_path):
+    from print_handy.launch import gates as launch_gates
+
+    monkeypatch.setenv("PRINT_HANDY_LAUNCH_DB", str(tmp_path / "launch.db"))
+    monkeypatch.setattr(launch_gates, "_recipe_changed", lambda *a, **k: False)
+    _prepared(world, monkeypatch, capsys, "ad5x-a", "u1-a")
+    sha = _sha("plate1")
+    code, _out = _start(monkeypatch, capsys, "plate1", sha)
+    assert code is None and "--reprint" not in printer.sent()[0]
+    art = _assigned()["plate1"]["artifact"]
+    job_path = Path(art["job_json"])
+    gcode = Path(art["gcode"])
+    job = json.loads(job_path.read_text(encoding="utf-8"))
+    launch_gates._consume_approval(job_path, job, gcode, reprint=False)
+    print_records.update_multipart_plan({
+        "multipart_plan_id": PLAN_ID, "part_id": "plate1", "printer_id": "ad5x-a",
+        "success": False, "started_at": print_records.utc_now(),
+    })
+    assert _assigned()["plate1"]["state"] == "print_failed"
+    _run(monkeypatch, capsys, "--prepare")
+    for claim in printer.claims.glob("*.json"):
+        claim.unlink()
+
+    archive = world.tmp / "archive"
+    assert print_next.resolve_next(_plan(), archive=archive, part_id="plate1")["reprint"] is True
+    with pytest.raises(SystemExit, match="already used"):
+        launch_gates._check_bed_clear_unused(job_path, job, gcode, reprint=False)
+    launch_gates._check_bed_clear_unused(job_path, job, gcode, reprint=True)
+
+    # Even if JOB.json lost its approvals list, the launch_state DB consumption still triggers --reprint.
+    no_json_approvals = {k: v for k, v in job.items() if k != "approvals"}
+    job_path.write_text(json.dumps(no_json_approvals), encoding="utf-8")
+    assert print_next.resolve_next(_plan(), archive=archive, part_id="plate1")["reprint"] is True
+
+    code, _out = _start(monkeypatch, capsys, "plate1", sha)
+    assert code is None and len(printer.sent()) == 2
+    assert "--reprint" in printer.sent()[1]
+
+
+def test_stale_or_foreign_failure_record_does_not_fail_current_start(world, printer, monkeypatch, capsys):
+    _prepared(world, monkeypatch, capsys, "ad5x-a", "u1-a", "u1-b")
+    code, _out = _start(monkeypatch, capsys, "plate2", _sha("plate2"))
+    assert code is None and _assigned()["plate2"]["state"] == "started"
+
+    for stale in (
+        {"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+         "success": False, "started_at": "2020-01-01T00:00:00Z"},
+        {"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "ad5x-a",
+         "success": False, "started_at": print_records.utc_now()},
+        {"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer": "U1 B",
+         "success": False, "started_at": print_records.utc_now()},
+        {"multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+         "success": False},
+        {"multipart_plan_id": PLAN_ID, "part_id": "plate2",
+         "success": False, "started_at": print_records.utc_now()},
+    ):
+        print_records.update_multipart_plan(stale)
+        assert _assigned()["plate2"]["state"] == "started"
+
+    # A later print on the same printer, started well after this start's window, is not this start.
+    later = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print_records.update_multipart_plan({
+        "multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+        "success": False, "started_at": later, "completed_at": later,
+    })
+    assert _assigned()["plate2"]["state"] == "started"
+
+    # A completion-only record (no started_at) is placed by its duration: one that began after
+    # the start window, or has no usable duration, is not this start.
+    for orphan in (
+        {"completed_at": later, "print_duration_seconds": 600},
+        {"completed_at": later},
+        {"completed_at": print_records.utc_now(), "print_duration_seconds": 0},
+        {"completed_at": print_records.utc_now(), "print_duration_seconds": 10 ** 7},
+    ):
+        print_records.update_multipart_plan({
+            "multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+            "success": False, **orphan,
+        })
+        assert _assigned()["plate2"]["state"] == "started"
+
+    # A long print that began inside the window and failed hours later, with no started_at,
+    # is still this start's failure (see the next test).
+
+    print_records.update_multipart_plan({
+        "multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+        "success": False, "started_at": print_records.utc_now(),
+    })
+    assert _assigned()["plate2"]["state"] == "print_failed"
+    assert _assigned()["plate2"]["approval"] == "pending"
+
+
+def test_long_print_completion_only_failure_record_still_fails_its_plate(world, printer, monkeypatch, capsys):
+    """A completion-only record from a print that ran hours is bounded by when it began (#2145)."""
+    _prepared(world, monkeypatch, capsys, "ad5x-a", "u1-a", "u1-b")
+    code, _out = _start(monkeypatch, capsys, "plate2", _sha("plate2"))
+    assert code is None and _assigned()["plate2"]["state"] == "started"
+
+    done = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print_records.update_multipart_plan({
+        "multipart_plan_id": PLAN_ID, "part_id": "plate2", "printer_id": "u1-a",
+        "success": False, "completed_at": done, "print_duration_seconds": 2 * 3600 - 30,
+    })
+    assert _assigned()["plate2"]["state"] == "print_failed"
+    assert _assigned()["plate2"]["approval"] == "pending"
+
+
+def test_approval_used_is_false_when_the_launch_database_cannot_be_opened(tmp_path, monkeypatch):
+    """The database can vanish or lock after is_file() passes; that is unknown, never an exception."""
+    import sqlite3
+
+    db = tmp_path / "launch.db"
+    db.write_bytes(b"")
+    monkeypatch.setenv("PRINT_HANDY_LAUNCH_DB", str(db))
+
+    def refuse(*_a, **_k):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(print_next.sqlite3, "connect", refuse)
+    job_path = tmp_path / "JOB.json"
+    assert print_next.approval_used(job_path, {"approvals": []}, "abc123") is False
