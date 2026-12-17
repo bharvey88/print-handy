@@ -58,6 +58,7 @@ use pyo3::types::{PyBytes, PyDict, PyTuple};
 mod bed_scan;
 mod mesh;
 mod paint;
+mod support;
 mod u1_gcode;
 mod xml_counts;
 
@@ -847,6 +848,7 @@ fn _bounds_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(u1_guard_scan, m)?)?;
     m.add("BoundsRefusal", m.py().get_type::<BoundsRefusal>())?;
     m.add("MeshDecline", m.py().get_type::<MeshDecline>())?;
+    support::register(m)?;
     m.add_class::<XmlCounter>()?;
     m.add("XmlCountsDecline", m.py().get_type::<XmlCountsDecline>())?;
     Ok(())
