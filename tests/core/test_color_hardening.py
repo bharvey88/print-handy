@@ -52,6 +52,28 @@ def test_normalize_hex_is_a_thin_wrapper_that_still_refuses_a_list():
     assert fc.first_hex("bogus,00FF00") == "00FF00"
 
 
+def test_color_square_emoji_maps_common_colors_and_rejects_invalid_hex():
+    assert fc.color_square_emoji("#FF0000") == "🟥"
+    assert fc.color_square_emoji("00FF00") == "🟩"
+    assert fc.color_square_emoji("0000FF") == "🟦"
+    assert fc.color_square_emoji("008BDA") == "🟦"
+    assert fc.color_square_emoji("FFFFFF") == "⬜"
+    assert fc.color_square_emoji("FEFEFE") == "⬜"
+    assert fc.color_square_emoji("000000") == "⬛"
+    assert fc.color_square_emoji("010101") == "⬛"
+    assert fc.color_square_emoji("8B4513") == "🟫"
+    assert fc.color_square_emoji("808080") == "⬜"
+    assert fc.color_square_emoji("7F7F7F") == "⬛"
+    assert fc.color_square_emoji("C0C0C0") == "⬜"
+    assert fc.color_square_emoji("404040") == "⬛"
+    assert fc.color_square_emoji("not a color") is None
+    assert fc.color_square_text("Blue (`#008BDA`)") == "🟦 Blue (`#008BDA`)"
+    assert fc.color_emoji_for_label("Blue (`#008BDA`)") == "🟦"
+    # Text without a name-and-hex pair (logs, plain prompts) passes through unchanged.
+    assert fc.color_square_text("Printer U1 is idle") == "Printer U1 is idle"
+    assert fc.color_square_text("hex #008BDA alone") == "hex #008BDA alone"
+
+
 # ------------------------------------------------------------- same_color
 
 @pytest.mark.parametrize("a, b", [

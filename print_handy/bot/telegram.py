@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace as S
@@ -203,6 +204,8 @@ class StandaloneAdapter(BasePlatformAdapter):
     async def send_clarify(self, chat_id, question, choices, clarify_id, session_key, metadata=None):
         """One message with an inline keyboard, one button per choice."""
         labels = [str(c) for c in choices][:MAX_BUTTONS]
+        from ..core.filament_color import color_emoji_for_label, color_square_text
+        question = color_square_text(str(question))
         pieces = chunks(question, self.message_limit)
         thread = (metadata or {}).get("thread_id")
         try:
@@ -211,8 +214,19 @@ class StandaloneAdapter(BasePlatformAdapter):
                 if thread:
                     payload["message_thread_id"] = str(thread)
                 await asyncio.to_thread(self._call, "sendMessage", payload)
-            keyboard = [[{"text": label[:LABEL_LIMIT], "callback_data": custom_id(clarify_id, index)}]
-                        for index, label in enumerate(labels)]
+            color_prompt = re.search(r"\b(?:color|colour|filament|spool)\b", str(question), re.I)
+            keyboard = []
+            for index, label in enumerate(labels):
+                emoji = color_emoji_for_label(label) if color_prompt else None
+                button_text = f"{emoji} {label}" if emoji else label
+                if len(button_text) > LABEL_LIMIT:
+                    hex_suffix = re.search(r"\s*\(`?#[0-9a-fA-F]{3,8}`?\)\s*$", label)
+                    if emoji and hex_suffix:
+                        suffix = hex_suffix.group(0)
+                        prefix = f"{emoji} {label[:hex_suffix.start()].rstrip()}"
+                        button_text = f"{prefix[:max(0, LABEL_LIMIT - len(suffix))].rstrip()}{suffix}"
+                keyboard.append([{"text": button_text[:LABEL_LIMIT],
+                                  "callback_data": custom_id(clarify_id, index)}])
             payload = {"chat_id": str(chat_id), "text": pieces[-1],
                        "reply_markup": {"inline_keyboard": keyboard}}
             if thread:

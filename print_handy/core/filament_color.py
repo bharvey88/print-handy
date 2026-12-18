@@ -210,6 +210,65 @@ def color_distance(a: Any, b: Any) -> float | None:
     return sum((x - y) ** 2 for x, y in zip(_lab(pa[0]), _lab(pb[0]))) ** 0.5
 
 
+# Emoji are a coarse display aid for chat surfaces that cannot render color.
+# Keep the sequence and values stable so every adapter makes the same choice.
+_COLOR_SQUARES = (
+    ("🟥", "FF0000"), ("🟧", "FF8000"), ("🟨", "FFFF00"),
+    ("🟩", "00FF00"), ("🟦", "0000FF"), ("🟪", "800080"),
+    ("🟫", "8B4513"), ("⬛", "000000"), ("⬜", "FFFFFF"),
+)
+
+# Largest channel spread (0-255) still treated as a neutral gray.
+_GRAY_CHROMA = 24
+
+
+def color_square_emoji(value: Any) -> str | None:
+    """Nearest colored-square emoji for a valid hex value, else None.
+
+    The emoji is only an approximation; callers should retain the exact hex
+    whenever it is available. Squared RGB distance keeps the mapping intuitive
+    for display colors (for example, azure maps to blue rather than white).
+    """
+    parsed = parse_hex(value.strip().strip("`") if isinstance(value, str) else value)
+    if parsed is None:
+        return None
+    rgb = parsed[0]
+    channels = [int(rgb[i:i + 2], 16) for i in (0, 2, 4)]
+    if max(channels) - min(channels) <= _GRAY_CHROMA:
+        # Neutral grays have no hue; pick black or white by brightness rather
+        # than letting the brown or purple square win on raw distance.
+        return "⬛" if sum(channels) / 3 < 128 else "⬜"
+    return min(_COLOR_SQUARES, key=lambda item: sum(
+        (int(rgb[i:i + 2], 16) - int(item[1][i:i + 2], 16)) ** 2 for i in (0, 2, 4)
+    ))[0]
+
+
+def color_square_text(value: Any) -> str:
+    """Prefix a name paired with a hex code with its approximate square emoji."""
+    if not isinstance(value, str):
+        return str(value or "")
+    pattern = re.compile(r"(?P<name>[A-Za-z][A-Za-z -]{0,30}?)\s+\((?P<hex>`?#(?:[0-9a-fA-F]{3,8})`?)\)")
+
+    def replace(match):
+        emoji = color_square_emoji(match.group("hex"))
+        name = match.group("name")
+        if not emoji or name.rstrip().endswith(tuple("🟥🟧🟨🟩🟦🟪🟫⬛⬜")):
+            return match.group(0)
+        return f"{emoji} {name} ({match.group('hex')})"
+
+    return pattern.sub(replace, value)
+
+
+def color_emoji_for_label(value: Any) -> str | None:
+    """Square emoji for a label that contains a hex or recognizable color name."""
+    text = str(value) if value is not None else ""
+    match = re.search(r"`?#[0-9a-fA-F]{3,8}`?", text)
+    if match:
+        return color_square_emoji(match.group(0))
+    guess = derive(text)
+    return color_square_emoji(guess.hex) if guess else None
+
+
 def compare_colors(a: Any, b: Any) -> str:
     """``same`` / ``close`` / ``different`` by :data:`SAME_DELTA_E` and
     :data:`DIFFERENT_DELTA_E`, or ``unknown`` when either side has no hex."""
