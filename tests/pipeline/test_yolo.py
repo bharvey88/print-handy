@@ -7,7 +7,9 @@ from types import SimpleNamespace as S
 
 import pytest
 
+from print_handy import printers
 from print_handy.core import model_job, prepared_intake, yolo
+from print_handy.core.printer_geometry import axis_limits_mm
 from print_handy.gcode import bounds as gcode_bounds
 from print_handy.gcode import verify as gcode_verify
 from print_handy.intake import questions as intake_questions
@@ -95,7 +97,8 @@ def _within_limits_gcode(tmp_path, body):
 ])
 def test_mechanical_limits_refuse(tmp_path, monkeypatch, body, problem):
     monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
-    adapter = S(fact=lambda name: {'max_hotend_c': 300, 'max_bed_c': 110}[name])
+    adapter = S(config={"printer": {"bed_mm": [223, 223], "max_print_height_mm": 250}},
+                fact=lambda name: {'max_hotend_c': 300, 'max_bed_c': 110}[name])
     with pytest.raises(RuntimeError, match='mechanical limits are never waived') as caught:
         launch_gates.require_mechanical_limits(_within_limits_gcode(tmp_path, body),
                                             {'nozzle': {'type': 'hardened_steel'}}, adapter)
@@ -104,9 +107,86 @@ def test_mechanical_limits_refuse(tmp_path, monkeypatch, body, problem):
 
 def test_mechanical_limits_pass_an_ordinary_file(tmp_path, monkeypatch):
     monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
-    adapter = S(fact=lambda name: {'max_hotend_c': 300, 'max_bed_c': 110}[name])
+    adapter = S(config={"printer": {"bed_mm": [223, 223], "max_print_height_mm": 250}},
+                fact=lambda name: {'max_hotend_c': 300, 'max_bed_c': 110}[name])
     g = _within_limits_gcode(tmp_path, 'M140 S60\nM104 S220 T0\nM109 R215\nG1 X200 Y200 Z30\n')
     assert launch_gates.require_mechanical_limits(g, {'nozzle': {'type': 'brass'}}, adapter) is None
+
+
+def test_mechanical_limits_use_u1_view_when_record_has_no_axis_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
+    u1_view = printers.model("snapmaker.u1").defaults()
+    adapter = printers.get("snapmaker.u1", u1_view)
+    g = _within_limits_gcode(tmp_path, 'G1 X250 Y250 Z200\n')
+    assert launch_gates.require_mechanical_limits(g, {'nozzle': {'type': 'brass'}}, adapter) is None
+
+
+def test_mechanical_limits_refuse_when_record_and_printer_geometry_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
+    adapter = S(config={"printer": {}}, fact=lambda name: {'max_hotend_c': 300, 'max_bed_c': 110}[name])
+    g = _within_limits_gcode(tmp_path, 'G1 X20 Y20 Z20\n')
+    with pytest.raises(RuntimeError, match='missing axis_limits_mm and printer geometry'):
+        launch_gates.require_mechanical_limits(g, {'nozzle': {'type': 'brass'}}, adapter)
+
+
+@pytest.mark.parametrize('limits', [
+    {'x': [0, float('nan')], 'y': [0, 223], 'z': [0, 250]},
+    {'x': [0, float('inf')], 'y': [0, 223], 'z': [0, 250]},
+    {'x': [1, 1], 'y': [0, 223], 'z': [0, 250]},
+    {'x': [0], 'y': [0, 223], 'z': [0, 250]},
+    {'x': ['bad', 270], 'y': [0, 223], 'z': [0, 250]},
+])
+def test_axis_limits_refuse_invalid_recorded_ranges(limits):
+    with pytest.raises(ValueError, match='invalid axis_limits_mm'):
+        axis_limits_mm({'axis_limits_mm': limits})
+
+
+def test_axis_limits_normalize_valid_recorded_ranges():
+    assert axis_limits_mm({'axis_limits_mm': {
+        'x': ('-20', '270'), 'y': [0, 223], 'z': [0, 250],
+    }}) == {'x': [-20.0, 270.0], 'y': [0.0, 223.0], 'z': [0.0, 250.0]}
+
+
+@pytest.mark.parametrize(('bed', 'height'), [
+    ([float('nan'), 223], 250),
+    ([223, float('inf')], 250),
+    ([223, 223], float('nan')),
+    ([0, 223], 250),
+    ([223, 223], 0),
+])
+def test_axis_limits_refuse_nonfinite_or_nonpositive_printer_geometry(bed, height):
+    with pytest.raises(ValueError, match='invalid printer geometry'):
+        axis_limits_mm({}, {'bed_mm': bed, 'max_print_height_mm': height})
+
+
+def test_offline_u1_verification_uses_its_settings_geometry(tmp_path, monkeypatch):
+    monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
+    adapter = printers.get("snapmaker.u1", printers.model("snapmaker.u1").defaults())
+    monkeypatch.setattr(gcode_verify, '_verify_offline', lambda *a, **k: {'offline': True})
+    g = tmp_path / 'u1.gcode'
+    g.write_text('G90\nG1 X250 Y250 Z200\n')
+    result = gcode_verify.verify_gcode_offline(g, {}, adapter)
+    assert result['bounds_mm']['x'][1] == 250
+
+
+def test_offline_u1_verification_refuses_missing_geometry(tmp_path, monkeypatch):
+    monkeypatch.setattr(gcode_bounds, 'BOUNDS_CACHE', tmp_path / 'cache')
+    adapter = printers.get("snapmaker.u1", {})
+    monkeypatch.setattr(gcode_verify, '_verify_offline', lambda *a, **k: {'offline': True})
+    g = tmp_path / 'u1.gcode'
+    g.write_text('G90\nG1 X20 Y20 Z20\n')
+    with pytest.raises(RuntimeError, match='missing axis_limits_mm and printer geometry'):
+        gcode_verify.verify_gcode_offline(g, {}, adapter)
+
+
+def test_axis_limit_fallbacks_name_no_fixed_model_numbers():
+    """Issue 2205: neither axis-limit caller may fall back to another model's bed."""
+    import inspect
+    import re
+    for module in (gcode_verify, launch_gates):
+        source = inspect.getsource(module)
+        assert re.search(r'\b223(?:\.0+)?\b', source) is None, module.__name__
+        assert 'get("axis_limits_mm", {' not in source, module.__name__
 
 
 def test_gcode_file_and_package_extraction(tmp_path):
@@ -206,7 +286,7 @@ def test_print_now_yolo_waives_checks_but_keeps_the_busy_printer_refusal(monkeyp
     g = tmp_path / 'part.gcode'
     g.write_text('G90\nG1 X1 Y1 Z0.2\n')
     adapter = S(transport=None, connection='lan', multi_slot=False, label='AD5X',
-                native=None, config={'printer': {}}, model=S(vendor_key='generic'))
+                native=None, config={'printer': {'bed_mm': [223, 223], 'max_print_height_mm': 250}}, model=S(vendor_key='generic'))
     monkeypatch.setattr(model_job.printers, 'current', lambda: adapter)
     monkeypatch.setattr(model_job.printer_state, 'load', lambda *a, **k: {})
     setattr_bound(monkeypatch, launch_gates, '_printer_phase', lambda st: ('printing', 'other.gcode', 'Printing'))
@@ -250,7 +330,7 @@ def test_print_now_yolo_never_waives_the_axis_limits(monkeypatch, tmp_path, caps
     g = tmp_path / 'part.gcode'
     g.write_text('G90\nG1 X10 Y10 Z0.2\nG91;rel\nG1 X100\nG1 X100\nG1 X100\n')
     adapter = S(transport=None, connection='lan', multi_slot=False, label='AD5X',
-                native=None, config={'printer': {}}, model=S(vendor_key='generic'))
+                native=None, config={'printer': {'bed_mm': [223, 223], 'max_print_height_mm': 250}}, model=S(vendor_key='generic'))
     monkeypatch.setattr(model_job.printers, 'current', lambda: adapter)
     monkeypatch.setattr(model_job.printer_state, 'load', lambda *a, **k: {})
     setattr_bound(monkeypatch, launch_gates, '_printer_phase', lambda st: ('standby', '', 'Ready'))

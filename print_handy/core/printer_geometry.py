@@ -19,6 +19,41 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def axis_limits_mm(state, printer=None):
+    """Resolve mechanical limits from the record or this printer's settings only."""
+    state = state if isinstance(state, dict) else {}
+    recorded = state.get("axis_limits_mm")
+    if isinstance(recorded, dict) and all(axis in recorded for axis in "xyz"):
+        limits = {}
+        try:
+            for axis in "xyz":
+                bounds = recorded[axis]
+                if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+                    raise ValueError
+                low, high = bounds
+                if isinstance(low, bool) or isinstance(high, bool):
+                    raise ValueError
+                low, high = float(low), float(high)
+                if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                    raise ValueError
+                limits[axis] = [low, high]
+        except (TypeError, ValueError):
+            raise ValueError("invalid axis_limits_mm (each axis must have finite numeric lower and upper bounds)") from None
+        return limits
+    printer = printer if isinstance(printer, dict) else {}
+    bed = state.get("bed_mm") or printer.get("bed_mm")
+    height = state.get("max_print_height_mm") or printer.get("max_print_height_mm")
+    if isinstance(bed, (list, tuple)) and len(bed) >= 2 and height is not None:
+        try:
+            bed_x, bed_y, max_height = (float(bed[0]), float(bed[1]), float(height))
+        except (TypeError, ValueError):
+            raise ValueError("invalid printer geometry (bed_mm, max_print_height_mm must be finite and positive)") from None
+        if not all(math.isfinite(value) and value > 0 for value in (bed_x, bed_y, max_height)):
+            raise ValueError("invalid printer geometry (bed_mm, max_print_height_mm must be finite and positive)")
+        return {"x": [0, bed_x], "y": [0, bed_y], "z": [0, max_height]}
+    raise ValueError("missing axis_limits_mm and printer geometry (bed_mm, max_print_height_mm)")
+
+
 def _num(section, key):
     if not isinstance(section, dict):
         return None
