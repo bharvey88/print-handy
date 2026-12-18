@@ -4009,22 +4009,34 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                     async def _watch_color_speculative(
                         _job=proposed_job, _binding=spec_binding, _recipe=spec_recipe
                     ):
-                        try:
-                            # Shielded: cancelling this watcher (any non-accept answer, a rebind)
-                            # must not cancel the shared fit probe the intake awaits next (#2165).
-                            cap = await asyncio.shield(fit_probe)
-                        except Exception as exc:
-                            logger.debug('speculative color fit_probe wait ended: %s', exc)
+                        # The slice is isolated and cannot upload or start a print. Run it beside
+                        # the fit probe so a quick color-plan answer does not lose the overlap window.
+                        # The ordinary fit flow remains authoritative before Ready is offered.
+                        if _needs_posed_clearance(_job):
                             return
-                        if cap < 1 or _needs_posed_clearance(_job):
-                            return
-                        await runner_for(jp).start_speculative(
+                        spec_runner = runner_for(jp)
+                        await spec_runner.start_speculative(
                             jp, _job, _binding,
                             lambda job_path, work, runner, **kwargs: _heavy(
                                 jobs_slice.slice_job, str(job_path),
                                 recipe_sha256=kwargs.get('recipe_sha256', _recipe)))
+                        # Once the probe rules out one copy at the authored size (or fails), the
+                        # speculative slice can never be adopted: stop it so it frees the slicer.
+                        # Shielded: cancelling this watcher (any non-accept answer, a rebind)
+                        # must not cancel the shared fit probe the intake awaits next (#2165).
+                        try:
+                            cap = await asyncio.shield(fit_probe)
+                        except Exception as exc:
+                            logger.debug('speculative color fit_probe wait ended: %s', exc)
+                            cap = 0
+                        if cap < 1 and spec_runner.spec_task is not None and spec_runner.spec_binding == _binding:
+                            # keep_adopted: an already adopted run is the ordinary slice's, not ours.
+                            await spec_runner.discard_speculative(keep_adopted=True)
 
                     spec_watcher = _prefetch(_watch_color_speculative())
+                    # Yield before posting the color-plan prompt so the isolated
+                    # speculative runner can enter its slice lane immediately.
+                    await asyncio.sleep(0)
                 except Exception as exc:
                     logger.debug('speculative color slice setup skipped: %s', exc)
             pick = await _ask(adapter, source, key, prompt, options, timeout)

@@ -9,6 +9,8 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace as S
 
+import pytest
+
 from print_handy.core import (
     background_slice,
     heavy_worker,
@@ -164,7 +166,15 @@ def _event(msg_id: str):
 def test_speculative_color_plan_slice_adopted_on_accept_and_isolated_before_adopt(tmp_path, monkeypatch):
     src = _two_part_3mf(tmp_path / "fixture.3mf")
     archive, receipts = _setup_intake(tmp_path, monkeypatch, src)
-    monkeypatch.setattr(orca_adapter, "orca_plate_capacity", lambda path, st, **kw: 1)
+    fit_probe_started = threading.Event()
+    fit_probe_release = threading.Event()
+
+    def blocked_fit_probe(path, st, **kw):
+        fit_probe_started.set()
+        assert fit_probe_release.wait(timeout=8.0)
+        return 1
+
+    monkeypatch.setattr(orca_adapter, "orca_plate_capacity", blocked_fit_probe)
 
     slice_calls = []
     spec_started = threading.Event()
@@ -203,7 +213,10 @@ def test_speculative_color_plan_slice_adopted_on_accept_and_isolated_before_adop
                     if spec_started.is_set():
                         break
                     await asyncio.sleep(0.01)
+                probe_pending = fit_probe_started.is_set() and not fit_probe_release.is_set()
+                fit_probe_release.set()
                 assert spec_started.is_set(), "speculative slice did not start while color plan was shown"
+                assert probe_pending, "fit probe did not remain pending until speculative slice started"
                 intake_job = next(archive.glob("*/JOB.json"))
                 intake_job_snapshot.update(json.loads(intake_job.read_text(encoding="utf-8")))
                 receipt_file = next(receipts.glob("*.json"))
@@ -221,6 +234,76 @@ def test_speculative_color_plan_slice_adopted_on_accept_and_isolated_before_adop
     assert receipt_snapshot.get("sliced") is False
     assert len(slice_calls) == 1
     assert Path(slice_calls[0]).parent.name == "speculative_first"
+
+
+@pytest.mark.parametrize("probe_outcome", ["no_fit", "error"])
+def test_speculative_slice_discarded_when_fit_probe_rules_out_a_fit(tmp_path, monkeypatch, probe_outcome):
+    """#2217 review: the speculative slice starts beside the fit probe, so a probe that reports
+    capacity below one copy (or fails) must stop it while the color plan is still on screen."""
+    src = _two_part_3mf(tmp_path / "fixture.3mf")
+    archive, receipts = _setup_intake(tmp_path, monkeypatch, src)
+    fit_probe_release = threading.Event()
+
+    def blocked_fit_probe(path, st, **kw):
+        assert fit_probe_release.wait(timeout=8.0)
+        if probe_outcome == "error":
+            raise RuntimeError("fit probe failed")
+        return 0
+
+    monkeypatch.setattr(orca_adapter, "orca_plate_capacity", blocked_fit_probe)
+    spec_started = threading.Event()
+
+    def fake_slice(job_path, recipe_sha256=None, **kw):
+        jp = Path(job_path)
+        if jp.parent.name == "speculative_first":
+            spec_started.set()
+        gcode = jp.parent / "sliced" / "plate_1.gcode"
+        gcode.parent.mkdir(parents=True, exist_ok=True)
+        gcode.write_text("; estimated printing time (normal mode) = 1m 0s\nG1 X1\n", encoding="utf-8")
+        data = json.loads(jp.read_text(encoding="utf-8"))
+        data["gcode"] = str(gcode)
+        jp.write_text(json.dumps(data), encoding="utf-8")
+        return [str(gcode)]
+
+    setattr_bound(monkeypatch, jobs_slice, "slice_job", fake_slice)
+    seen = {}
+
+    class _Adapter:
+        async def send(self, chat_id, content, reply_to=None, metadata=None):
+            return S(success=True)
+
+        async def send_clarify(self, **kw):
+            if list(kw.get("choices") or []) == ["Stop"]:
+                return S(success=True)
+            if _color_plan_question(kw["question"]) and "spec_started" not in seen:
+                for _ in range(300):
+                    if spec_started.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                seen["spec_started"] = spec_started.is_set()
+                intake_job = next(archive.glob("*/JOB.json"))
+                runner = background_slice.runner_for(intake_job)
+                fit_probe_release.set()
+                for _ in range(500):
+                    if runner.spec_task is None and not (intake_job.parent / "speculative_first").exists():
+                        break
+                    await asyncio.sleep(0.01)
+                seen["discarded"] = (runner.spec_task is None
+                                     and not (intake_job.parent / "speculative_first").exists())
+            import tools.clarify_gateway as cm
+            cm.resolve_gateway_clarify(kw["clarify_id"], prompts.CANCELLED)
+            return S(success=True)
+
+    fit_probe_release_guard = threading.Timer(8.0, fit_probe_release.set)
+    fit_probe_release_guard.start()
+    try:
+        asyncio.run(prepared_intake.prepare_link(_event(f"spec-nofit-{probe_outcome}"), _Adapter(),
+                                                 _two_slot_state(), receipts, timeout=5))
+    finally:
+        fit_probe_release_guard.cancel()
+        fit_probe_release.set()
+    assert seen.get("spec_started") is True, "speculative slice did not start while color plan was shown"
+    assert seen.get("discarded") is True, "speculative slice kept running after the fit probe ruled out a fit"
 
 
 def test_changing_color_slot_rebind_or_stop_discards_speculative_slice(tmp_path, monkeypatch):
@@ -752,7 +835,9 @@ def test_cancelling_the_color_watcher_never_cancels_the_shared_fit_probe():
     import inspect
 
     source = inspect.getsource(prepared_intake._prepare_link)
-    assert "cap = await asyncio.shield(fit_probe)" in source
+    watcher_start = source.index("async def _watch_color_speculative(")
+    watcher_end = source.index("spec_watcher = _prefetch(_watch_color_speculative())", watcher_start)
+    assert "cap = await asyncio.shield(fit_probe)" in source[watcher_start:watcher_end]
 
     async def run():
         probe = asyncio.get_running_loop().create_future()
