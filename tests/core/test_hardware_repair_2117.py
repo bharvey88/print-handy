@@ -60,6 +60,18 @@ def test_preview_writes_nothing():
     assert not list(path.parent.glob("*.repair-journal")) and not list(path.parent.glob("*.pre-repair"))
 
 
+def test_preview_uses_roster_moonraker_url_when_adapter_view_omits_it(monkeypatch):
+    _slots_only()
+    from print_handy import settings
+    monkeypatch.setattr(settings, "by_id", lambda _printer_id: {"moonraker_url": "http://printer.test"})
+
+    result = hr.plan(U1, OPERATOR, view=VIEW)
+
+    assert result["candidate"]["moonraker_url"] == "http://printer.test"
+    assert result["candidate"]["fact_provenance"]["moonraker_url"]["source"] == "settings"
+    assert any(change["fact"] == "moonraker_url" for change in result["changes"])
+
+
 def test_apply_keeps_slot_assignments_and_records_provenance():
     path = _slots_only()
     result = hr.apply(U1, OPERATOR, view=VIEW)
@@ -147,11 +159,12 @@ def test_settings_geometry_is_kept_not_reported_as_a_conflict(monkeypatch, capsy
     applied = hr.apply(pid, OPERATOR, view=VIEW)
     record = _read(path)
     assert applied["applied"] and record["bed_mm"] == [300, 300] and record["max_print_height_mm"] == 300
-    # The operator entry point exits ready and does not suggest --replace.
+    # The operator entry point reports the still-missing printer-specific start fields.
     hr.rollback(pid)
     monkeypatch.setattr("print_handy.settings.view_for", lambda _pid: VIEW)
-    assert hr.main(["--printer", pid, "--nozzle", "0.4", "--nozzle-type", "brass"]) == 0
+    assert hr.main(["--printer", pid, "--nozzle", "0.4", "--nozzle-type", "brass"]) == 2
     out = capsys.readouterr().out
+    assert "still missing: moonraker_url" in out and "still missing: axis_limits_mm" in out
     assert "conflict" not in out and "--replace" not in out
 
 
@@ -338,14 +351,41 @@ def test_an_unrelated_printer_record_is_not_touched():
 def test_adding_a_u1_to_an_existing_ad5x_does_not_inherit_ad5x_facts():
     ad5x = _write(AD5X, {"nozzle": {"diameter_mm": 0.25, "type": "hardened_steel"}, "bed_mm": [235, 235],
                          "max_print_height_mm": 250, "z_offset_mm": -0.2, "z_offset_verified": True,
-                         "filament_slots": {"1": {"spoolman_id": 1}}})
+                         "calibration_authority": {"mode": "native", "operator_confirmed": True},
+                         "calibration_baseline": {"native_zProbeOffset": -0.2},
+                         "pressure_advance": {"value": 0.05}, "filament_slots": {"1": {"spoolman_id": 1}}})
     before = ad5x.read_bytes()
     result = hr.plan(U1, {}, view=VIEW)             # no record yet for the new U1
     assert result["state"] == hr.ABSENT
     candidate = result["candidate"]
     assert "nozzle" not in candidate and "z_offset_mm" not in candidate
+    assert "calibration_authority" not in candidate and "calibration_baseline" not in candidate
+    assert "pressure_advance" not in candidate
     assert candidate["bed_mm"] == [270.0, 270.0]    # the U1's own settings, not 235
     assert ad5x.read_bytes() == before
+
+
+def test_repair_preview_uses_this_printers_settings_and_klipper_config_only():
+    payload = {"result": {"status": {"configfile": {"config": {
+        "stepper_x": {"position_min": "0", "position_max": "271"},
+        "stepper_y": {"position_min": "0", "position_max": "335"},
+        "stepper_z": {"position_min": "-2", "position_max": "270"},
+    }}}}}
+    limits = hr.read_printer_axis_limits("http://u1.test:7125", opener=lambda _url: payload)
+    view = {**VIEW, "services": {"moonraker_url": "http://u1.test:7125"}}
+    result = hr.plan(U1, {**OPERATOR, "axis_limits_mm": limits}, view=view)
+
+    assert result["candidate"]["moonraker_url"] == "http://u1.test:7125"
+    assert result["candidate"]["bed_mm"] == [270.0, 270.0]
+    assert result["candidate"]["max_print_height_mm"] == 270.0
+    assert result["candidate"]["axis_limits_mm"] == {"x": [0.0, 271.0], "y": [0.0, 335.0],
+                                                       "z": [-2.0, 270.0]}
+    provenance = result["candidate"]["fact_provenance"]
+    assert provenance["moonraker_url"]["source"] == "settings"
+    assert provenance["bed_mm"]["source"] == "settings"
+    assert provenance["max_print_height_mm"]["source"] == "settings"
+    assert provenance["axis_limits_mm"]["source"] == "printer"
+    assert not printer_state.state_path(U1).exists()
 
 
 def test_fresh_and_repaired_records_reach_the_same_readiness_from_the_same_facts():
@@ -423,10 +463,10 @@ def test_cli_repair_previews_then_applies_then_rolls_back(monkeypatch, capsys):
     assert _run_cli(monkeypatch) == 2
     assert "still missing: nozzle.diameter_mm" in capsys.readouterr().out
     assert path.read_bytes() == before
-    assert _run_cli(monkeypatch, *flags) == 0 and path.read_bytes() == before
+    assert _run_cli(monkeypatch, *flags) == 2 and path.read_bytes() == before
     assert "Preview only" in capsys.readouterr().out
-    # Apply writes, keeps the slots and exits ready.
-    assert _run_cli(monkeypatch, *flags, "--apply") == 0
+    # Apply writes and keeps the slots, while reporting start fields it was not given.
+    assert _run_cli(monkeypatch, *flags, "--apply") == 2
     record = _read(path)
     assert record["filament_slots"] == SLOTS and record["nozzle"]["diameter_mm"] == 0.4
     # Rollback restores the exact earlier bytes.
