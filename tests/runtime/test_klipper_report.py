@@ -16,11 +16,86 @@ STORE = [{"message": "!! " + MSG, "time": NOW - 100}, {"message": "// " + MSG, "
 
 
 def test_report_shutdown_cancel_from_screen():
-    out = kr.build("f.gcode", STATUS, STORE, "partial\nStats 1: x mcu_awake=0\nTransition to shutdown state: " + MSG, by_bot=False, now=NOW)
-    assert "printer screen" in out and "layer 42/300" in out and "Z=8.40" in out and "51m" in out
+    out = kr.build("f.gcode", STATUS, STORE, "partial\nStats 1: x mcu_awake=0\nTransition to shutdown state: " + MSG,
+                   by_bot=False, now=NOW, job={"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 200})
+    assert "Stopped by a printer error" in out and "printer screen" not in out
+    assert "layer 42/300" in out and "Z=8.40" in out and "51m" in out
     assert "1512 g" in out and "/print-reboot" in out and "target 60" in out and "23°C (off)" in out
     assert out.count("Nozzle hit bed") <= 3 and "old thing" not in out and "Stats 1" not in out
     assert len(out) <= 1990
+
+
+def test_cancelled_transition_with_console_error_leads_with_printer_error():
+    store = [{"message": "!! Must home Z axis first", "time": NOW - 1}]
+    status = {"webhooks": {"state": "ready"},
+              "print_stats": {"state": "cancelled", "print_duration": 0, "total_duration": 0,
+                              "filament_used": 0}}
+    job = {"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 2}
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Stopped by a printer error.")
+    assert out.index("Must home Z axis first") < out.index("Printed for 0m 00s")
+    assert "Print cancelled from the printer screen" not in out
+
+
+def test_unrelated_console_error_does_not_classify_later_screen_cancel():
+    store = [{"message": "!! Must home Z axis first", "time": NOW - 300}]
+    status = {"webhooks": {"state": "ready"},
+              "print_stats": {"state": "cancelled", "print_duration": 0, "total_duration": 0,
+                              "filament_used": 0}}
+    job = {"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 2}
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Print cancelled from the printer screen or another client.")
+    assert "Stopped by a printer error" not in out and "Must home Z axis first" not in out
+
+    store.append({"message": "!! Error in current print", "time": NOW - 1})
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Stopped by a printer error.")
+    assert "Error in current print" in out
+
+
+def test_warning_during_current_job_does_not_classify_screen_cancel_as_printer_error():
+    store = [{"message": "// warning: bed mesh profile is not calibrated", "time": NOW - 1}]
+    status = {"webhooks": {"state": "ready"},
+              "print_stats": {"state": "cancelled", "print_duration": 0, "total_duration": 0,
+                              "filament_used": 0}}
+    job = {"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 2}
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Print cancelled from the printer screen or another client.")
+    assert "Stopped by a printer error" not in out
+    assert "warning: bed mesh profile is not calibrated" in out
+
+
+def test_console_severity_marker_classifies_not_keyword_text():
+    """Klipper's `!!` marker decides error level; it is stripped from the shown text."""
+    status = {"webhooks": {"state": "ready"},
+              "print_stats": {"state": "cancelled", "print_duration": 0, "total_duration": 0,
+                              "filament_used": 0}}
+    job = {"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 2}
+    store = [{"message": "!! Unknown command: FOO", "time": NOW - 1}]
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Stopped by a printer error.")
+    assert "**Stop reason:** Unknown command: FOO" in out and "!!" not in out
+
+    store = [{"message": "// error compensation profile not loaded", "time": NOW - 1}]
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Print cancelled from the printer screen or another client.")
+    assert "error compensation profile not loaded" in out
+
+
+def test_console_error_after_job_end_does_not_classify_screen_cancel():
+    """An error another client caused after the job ended did not stop it."""
+    status = {"webhooks": {"state": "ready"},
+              "print_stats": {"state": "cancelled", "print_duration": 0, "total_duration": 0,
+                              "filament_used": 0}}
+    job = {"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 30, "end_time": NOW - 20}
+    store = [{"message": "!! Must home Z axis first", "time": NOW - 5}]
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Print cancelled from the printer screen or another client.")
+
+    store.append({"message": "!! Move out of range: 240.000 10.000 0.200", "time": NOW - 20})
+    out = kr.build("f.gcode", status, store, "", by_bot=False, now=NOW, job=job)
+    assert out.startswith("**Stopped by a printer error.")
+    assert "**Stop reason:** Move out of range" in out
 
 
 def test_report_plain_manual_cancel():
@@ -41,7 +116,8 @@ def test_report_omits_console_noise_but_keeps_errors_and_start_refusal():
     assert "plain manual cancel" in out
 
     store.append({"message": "!! Move out of range: 240.000 10.000 0.200", "time": NOW - 5})
-    out = kr.build("f.gcode", ready, store, "", by_bot=False, now=NOW)
+    out = kr.build("f.gcode", ready, store, "", by_bot=False, now=NOW,
+                   job={"filename": "f.gcode", "status": "cancelled", "start_time": NOW - 20})
     assert "Printer errors before the stop (console):" in out and "Move out of range" in out
     assert "SET_LED" not in out and "plain manual cancel" not in out
 
