@@ -723,7 +723,9 @@ def write_printer_name(printer_id, name, *, config_path=None, home=None,
 # file-only, as do the integer keys.
 ENTRY_EDITABLE_KEYS = ("name", "model", "chat_id", "moonraker_url",
                        "octoprint_url", "lan_host", "lan_serial",
-                       "link_host", "host", "build_plate")
+                       "link_host", "host", "build_plate", "plate_temps",
+                       "nozzle_type", "nozzle_diameter_mm", "tool_count",
+                       "bed_mm", "max_print_height_mm")
 
 
 @dataclass(frozen=True)
@@ -751,6 +753,79 @@ class PrinterEntryState:
     @property
     def writable(self):
         return self.shape == "settings_file"
+
+
+def _format_entry_value(key, value):
+    if value is None:
+        return {} if key == "plate_temps" else [] if key == "bed_mm" else ""
+    if key == "plate_temps":
+        return copy.deepcopy(value) if isinstance(value, dict) else {}
+    if key == "bed_mm":
+        return [float(v) for v in value] if isinstance(value, (list, tuple)) and len(value) == 2 else []
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _coerce_entry_change(key, value):
+    """Normalize a submitted roster-entry value to the type settings.py expects."""
+    if key == "plate_temps":
+        if value in ("", None, {}):
+            return {}
+        if not isinstance(value, dict):
+            raise WebUIConfigError("printers entry plate_temps: must be a mapping of material to temperature")
+        cleaned = {}
+        for mat, raw_temp in value.items():
+            if raw_temp in ("", None):
+                continue
+            try:
+                fval = float(raw_temp)
+            except (TypeError, ValueError):
+                raise WebUIConfigError(f"printers entry plate_temps.{mat}: must be a number in °C") from None
+            cleaned[str(mat).strip().upper()] = int(fval) if fval.is_integer() else fval
+        return cleaned
+    if key == "bed_mm":
+        if value in ("", None, [], ()):
+            return []
+        if isinstance(value, str):
+            parts = [p.strip() for p in re.split(r"[,xX\s]+", value.strip()) if p.strip()]
+            if len(parts) != 2:
+                raise WebUIConfigError("printers entry bed_mm: enter both X and Y dimensions in mm")
+            raw_pair = parts
+        elif isinstance(value, (list, tuple)) and len(value) == 2:
+            raw_pair = list(value)
+        else:
+            raise WebUIConfigError("printers entry bed_mm: must be two positive numbers")
+        try:
+            return [float(raw_pair[0]), float(raw_pair[1])]
+        except (TypeError, ValueError):
+            raise WebUIConfigError("printers entry bed_mm: must be two positive numbers") from None
+    if key == "tool_count":
+        if value in ("", None):
+            return ""
+        if isinstance(value, bool):
+            raise WebUIConfigError("printers entry tool_count: must be a whole number")
+        try:
+            text = str(value).strip()
+            return int(text) if text else ""
+        except ValueError:
+            raise WebUIConfigError("printers entry tool_count: must be a whole number") from None
+    if key in ("nozzle_diameter_mm", "max_print_height_mm"):
+        if value in ("", None):
+            return ""
+        if isinstance(value, bool):
+            raise WebUIConfigError(f"printers entry {key}: must be a positive number")
+        try:
+            text = str(value).strip()
+            return float(text) if text else ""
+        except ValueError:
+            raise WebUIConfigError(f"printers entry {key}: must be a positive number") from None
+    if not isinstance(value, str):
+        raise WebUIConfigError(f"printers entry {key}: the value must be text")
+    value = value.strip()
+    if "\n" in value or "\r" in value:
+        raise WebUIConfigError(f"printers entry {key}: the value must fit on one line")
+    return value
 
 
 def printer_entry_state(data, printer_id, *, home=None, local=None, environ=None):
@@ -793,16 +868,16 @@ def printer_entry_state(data, printer_id, *, home=None, local=None, environ=None
     keys = {}
     for key in ENTRY_EDITABLE_KEYS:
         env_var = _printer_entry_env_var(environ, printer_id, key)
-        effective = entry.get(key)
-        effective = "" if effective is None else str(effective)
+        effective = _format_entry_value(key, entry.get(key))
         if env_var:
             keys[key] = EntryKeyState(key, effective, ENVIRONMENT, env_var)
         elif key in declared:
             # The model picker works in resolved registry keys; every
             # other key shows the value the declaring layer wrote.
-            value = effective if key == "model" else str(declared[key])
+            value = effective if key == "model" else _format_entry_value(key, declared[key])
             keys[key] = EntryKeyState(key, value, declared_source)
         else:
+            # Inherited model defaults for hardware keys stay labeled DEFAULT.
             keys[key] = EntryKeyState(key, effective, DEFAULT)
     return PrinterEntryState(shape, printer_id, keys)
 
@@ -818,12 +893,7 @@ def _prepare_printer_entry(printer_id, changes, *, config_path, home, environ,
         if key not in ENTRY_EDITABLE_KEYS:
             raise WebUIConfigError(f"printers entry {key!r} is not an editable "
                                    "printer setting; nothing was written")
-        if not isinstance(value, str):
-            raise WebUIConfigError(f"printers entry {key}: the value must be text")
-        value = value.strip()
-        if "\n" in value or "\r" in value:
-            raise WebUIConfigError(f"printers entry {key}: the value must fit on one line")
-        cleaned[key] = value
+        cleaned[key] = _coerce_entry_change(key, value)
     if "model" in cleaned and not cleaned["model"]:
         raise WebUIConfigError("printers entry model: a printer must keep a model; "
                                "the value was not written")
@@ -858,7 +928,9 @@ def _prepare_printer_entry(printer_id, changes, *, config_path, home, environ,
                                "is declared in this file")
     changed = False
     for key, value in cleaned.items():
-        if value:
+        present = (bool(value) if key in ("plate_temps", "bed_mm")
+                   else value not in ("", None))
+        if present:
             if entry.get(key) != value:
                 entry[key] = value
                 changed = True
@@ -867,10 +939,29 @@ def _prepare_printer_entry(printer_id, changes, *, config_path, home, environ,
             changed = True
     if not changed:
         return None
+    if any(key in cleaned for key in settings.PRINTER_ENTRY_GEOMETRY_KEYS):
+        _refuse_oversize_geometry(entry, entry.get("model"), "printers entry")
     if not validate:
         return target, candidate, []
     text, tolerated = _validate_candidate(candidate, target, home=home, environ=environ)
     return target, text, tolerated
+
+
+def _refuse_oversize_geometry(printer, model_key, label):
+    """Refuse a bed size or print height larger than the printer's own model reaches.
+
+    The loader accepts one (a settings file that loaded before keeps loading), so the page that
+    writes the value is where a new one is held to the model (settings.geometry_limit_problems).
+    """
+    try:
+        model = printers.MODELS.get(settings._model_key(model_key)) if model_key else None
+    except settings.SettingsError:
+        model = None  # an unknown model is the loader's refusal to word, not this check's
+    problems = settings.geometry_limit_problems(
+        {key: printer.get(key) for key in settings.PRINTER_ENTRY_GEOMETRY_KEYS
+         if printer.get(key) not in (None, "", [])}, model)
+    if problems:
+        raise WebUIConfigError(f"{label} {problems[0]}; nothing was written")
 
 
 def check_printer_entry(printer_id, changes, *, config_path=None, home=None, environ=None):
@@ -944,7 +1035,8 @@ def pending_rebinds(changes, *, config_path=None, home=None, environ=None):
 
 
 def _write_changes_locked(changes, *, config_path, home, environ, timestamp,
-                          rebind=(), credential_check=True, entry_update=None):
+                          rebind=(), credential_check=True, entry_update=None,
+                          printer_update=None):
     """The write_changes core: the write itself, returning
     ``(changed, warnings)`` — the ``(section, key)`` pairs written, in
     the order given, and the tolerated closed-table violations this
@@ -958,7 +1050,7 @@ def _write_changes_locked(changes, *, config_path, home, environ, timestamp,
             raise WebUIConfigError(f"{raw_field!r} is not a Web UI catalog field; nothing was written")
         items.append((field, list(value) if isinstance(value, tuple) else value))
     target = Path(config_path) if config_path is not None else settings_file_path(environ)
-    if not items and entry_update is None:
+    if not items and entry_update is None and not printer_update:
         # Nothing submitted is a no-op save too: it answers for the file
         # it leaves in place, like a save whose values all match.
         return [], _note_noop_write(target, home=home, environ=environ)
@@ -997,6 +1089,23 @@ def _write_changes_locked(changes, *, config_path, home, environ, timestamp,
         if section.get(field.key, _MISSING) != value:
             changed.append((field.section, field.key))
         section[field.key] = value
+    # The structured [printer] hardware keys of a single-printer config (bed_mm, plate_temps): no
+    # catalog field can carry a list or a table, so the printer page hands them over here and they
+    # are validated and written with everything else, in the one write.
+    if printer_update:
+        printer = candidate.setdefault("printer", {})
+        if not isinstance(printer, dict):
+            raise WebUIConfigError(f"{target}: [printer] is not a mapping; nothing was written")
+        for key, value in printer_update.items():
+            if value:
+                if printer.get(key) != value:
+                    printer[key] = value
+                    changed.append(("printer", key))
+            elif key in printer:
+                del printer[key]  # a blank value clears the key back to the model default
+                changed.append(("printer", key))
+        if not printer:
+            candidate.pop("printer", None)
     if not changed and not entry_changed:
         return [], _note_noop_write(target, home=home, environ=environ)
     moves = []
@@ -1035,16 +1144,22 @@ def _write_changes(changes, *, config_path, home, environ, timestamp,
 
 def write_printer_settings(printer_id, entry_changes, catalog_changes, *,
                            config_path=None, home=None, environ=None, timestamp=None,
-                           rebind=()):
+                           rebind=(), legacy_hardware_changes=None):
     """Validate both printer-settings portions against one staged config,
     then replace the real file once under the shared write lock."""
     environ = os.environ if environ is None else environ
     target = Path(config_path) if config_path is not None else settings_file_path(environ)
     with _WRITE_LOCK:
+        printer_update = {}
+        for key, raw_val in dict(legacy_hardware_changes or {}).items():
+            if key not in ("bed_mm", "plate_temps"):
+                raise WebUIConfigError(f"printer.{key}: not an editable hardware field; nothing was written")
+            printer_update[key] = _coerce_entry_change(key, raw_val)
         pairs, warnings = _write_changes_locked(
             catalog_changes, config_path=target, home=home, environ=environ,
             timestamp=timestamp, rebind=rebind,
-            entry_update=(printer_id, entry_changes) if entry_changes else None)
+            entry_update=(printer_id, entry_changes) if entry_changes else None,
+            printer_update=printer_update)
         return pairs, warnings, [(printer_id, key) for key in entry_changes]
 
 

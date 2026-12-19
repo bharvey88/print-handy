@@ -37,9 +37,46 @@ PLATE_MATERIAL_TEMPS = {
 }
 
 
-def material_bed_temperature(plate: str | None, material_family: str):
-    """A plate-specific bed target for this material family, or None."""
-    return (PLATE_MATERIAL_TEMPS.get(plate or "", {}).get(material_family))
+def material_bed_temperature(plate: str | None, material_family: str, *, plate_temps: dict | None = None):
+    """A plate-specific bed target for this material family, or None.
+
+    Per-printer ``plate_temps`` overrides the built-in ``PLATE_MATERIAL_TEMPS`` table.
+    """
+    if isinstance(plate_temps, dict) and material_family:
+        wanted = str(material_family).strip().upper()
+        for key, value in plate_temps.items():
+            if str(key).strip().upper() == wanted and value is not None:
+                return value
+    return PLATE_MATERIAL_TEMPS.get(plate or "", {}).get(material_family)
+
+
+def plate_temps_from_config(config) -> dict:
+    """Normalized per-printer ``plate_temps`` mapping from a settings view, or {}."""
+    raw = ((config or {}).get("printer") or {}).get("plate_temps")
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for key, value in raw.items():
+        if isinstance(key, str) and key.strip() and not isinstance(value, bool) and isinstance(value, (int, float)):
+            fval = float(value)
+            out[key.strip().upper()] = int(fval) if fval.is_integer() else fval
+    return out
+
+
+def bed_temperature_for_config(config, material_family: str) -> tuple[int | float, str] | None:
+    """Resolve ``(bed_c, source_label)`` from a printer config's ``plate_temps`` or built-in plate table."""
+    if not config or not material_family:
+        return None
+    plate = plate_from_config(config)
+    overrides = plate_temps_from_config(config)
+    wanted = str(material_family).strip().upper()
+    if wanted in overrides:
+        src = f"{source_label(plate)} (configured)" if plate else "configured plate_temps"
+        return overrides[wanted], src
+    builtin = PLATE_MATERIAL_TEMPS.get(plate or "", {}).get(wanted)
+    if builtin is not None:
+        return builtin, source_label(plate)
+    return None
 
 #: Orca's ``curr_bed_type`` value for each plate, and the filament key that carries that plate's bed
 #: temperature. Orca 2.4.2 writes "High Temp Plate" for the smooth PEI plate (its UI label "Smooth PEI
@@ -151,7 +188,10 @@ def warnings(materials: Iterable[str], plate: str | None) -> list[str]:
 
 
 def plate_for(printer_id: str | None = None) -> str | None:
-    """The configured build plate for a printer, or None when unset or unreadable."""
+    """The configured build plate for a printer, or None when unset or unreadable.
+
+    No id reads settings.current(): this process's printer, or the one an open printer_scope names.
+    """
     from .. import settings
 
     try:

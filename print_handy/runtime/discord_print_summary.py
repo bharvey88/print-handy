@@ -519,6 +519,34 @@ def preparation_bed_details(job, gcode):
             f"Bed temperature source: {safe_label(source.get('bed'), 'not recorded')}"]
 
 
+def preparation_hardware_details(job, gcode):
+    """Name the nozzle the selected artifact was sliced for when the hardware record did not name it (#2232).
+
+    The record is what is fitted. A nozzle taken from the printer's settings or from the model
+    default instead is a fallback, so the preparation message says which one stood in.
+    """
+    job = job or {}
+    selected = next((row for row in job.get("derived_plates") or ()
+                     if row.get("gcode") == str(gcode)), None)
+    provenance = ((selected if selected is not None else job).get("provenance") or {})
+    hw = provenance.get("hardware_resolution") or {}
+    if not isinstance(hw, dict):
+        return []
+    parts = []
+    for value, source, shown in (
+            (hw.get("nozzle_diameter_mm"), hw.get("nozzle_diameter_source"),
+             lambda v: f"{float(v):g} mm"),
+            (hw.get("nozzle_type"), hw.get("nozzle_type_source"),
+             lambda v: str(v).replace("_", " "))):
+        if value is None or not source or source == "hardware record":
+            continue
+        try:
+            parts.append(f"{shown(value)} ({safe_label(source, 'source not recorded')})")
+        except (TypeError, ValueError):
+            continue
+    return [f"Nozzle: {', '.join(parts)}"] if parts else []
+
+
 def format_preparation(job, plate=None):
     """Exact bound job/plate summary used before starting; never re-resolves a filename.
 

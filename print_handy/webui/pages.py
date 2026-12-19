@@ -165,7 +165,9 @@ def _control(field, value, *, data, disabled):
             size = min(max(len(choices), 2), 8)
             return (f'<select id="f-{name}" name="{name}" multiple size="{size}"{dis}>'
                     f'{options}</select>')
-        current = "" if value is None else str(value)
+        current = ("" if value is None
+                   else f"{value:g}" if isinstance(value, float)
+                   else str(value))
         if current and current not in choices:
             choices = [current, *choices]  # show the real value, never a silent substitute
         choices = _ordered_choices(field, choices)
@@ -736,12 +738,26 @@ def parse_form(form, field_values, *, only=None):
             if sorted(value) == sorted(str(v) for v in field_value.value):
                 continue
         elif field.kind == "number":
-            value, error = _parse_number(field, (raw[0] if raw else "").strip())
+            text = (raw[0] if raw else "").strip()
+            if not text and field_value.value is None:
+                # An optional number no layer sets (a model-default tool count
+                # or print height) submitted empty is not a change, and not an error.
+                continue
+            value, error = _parse_number(field, text)
             if error:
                 errors[field.id] = error
                 continue
         else:
             value = (raw[0] if raw else "").strip()
+            if (field.kind == "picker" and value
+                    and isinstance(field_value.value, (int, float))
+                    and not isinstance(field_value.value, bool)):
+                try:
+                    value = (int(value) if isinstance(field_value.value, int)
+                             else float(value))
+                except ValueError:
+                    errors[field.id] = f"{field.label} must be a valid number."
+                    continue
         # An optional key absent from every layer (None) submitted empty is not a change.
         if value != field_value.value and not (value == "" and field_value.value is None):
             changes[field] = value

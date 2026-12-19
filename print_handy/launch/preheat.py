@@ -49,7 +49,7 @@ class PreheatRefused(RuntimeError):
 
 def material_bed_c(material: str, view: dict | None = None) -> float | None:
     """The configured bed temperature for one material on one printer, or None when unknown."""
-    from ..core import printer_state
+    from ..core import build_plate, printer_state
     if not material:
         return None
     family = printer_state.material_family(material)
@@ -58,11 +58,15 @@ def material_bed_c(material: str, view: dict | None = None) -> float | None:
     family = _ALIASES.get(family, family)
     # The plate's own target comes first, as it does for the slice: a cool plate offered a
     # 60 °C PLA preheat because this read only the material table (2026-12-19).
-    from ..core import build_plate
-    plate_bed = build_plate.material_bed_temperature(build_plate.plate_from_config(view), family)
-    if plate_bed is not None:
-        return float(plate_bed)
-    temps = {**printer_state.DEFAULT_MATERIAL_TEMPS, **((view or {}).get("material_temps") or {})}
+    if view is not None:
+        plate_bed = build_plate.bed_temperature_for_config(view, family)
+        if plate_bed is not None:
+            return float(plate_bed[0])
+    temps = {k: dict(v) for k, v in printer_state.DEFAULT_MATERIAL_TEMPS.items()}
+    if view is not None:
+        for mat_key, row in (view.get("material_temps") or {}).items():
+            if isinstance(row, dict):
+                temps.setdefault(mat_key, {}).update(row)
     row = temps.get(family)
     try:
         bed = float((row or {}).get("bed"))
