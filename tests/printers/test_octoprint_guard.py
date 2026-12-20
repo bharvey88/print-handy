@@ -103,6 +103,18 @@ def test_undeclared_temperature_limits_skip_instead_of_inventing_one():
         assert a.gcode_problems(good_gcode(key) + "M104 S300\nM140 S120\n") == [], key
 
 
+def test_recorded_temperature_check_uses_octoprint_adapter_config(monkeypatch):
+    # If this guard loses its adapter, it reads the process printer's hardened-steel
+    # nozzle instead of the OctoPrint model's brass nozzle. No record overrides either.
+    # The neighboring all-model test pins all 13 OctoPrint models to this shared guard.
+    monkeypatch.setattr(settings, "current", lambda: {
+        "printer": {"nozzle_type": "hardened_steel"}, "nozzle_temp_offsets": {}})
+    state = {"temps_c": {"nozzle": 215, "bed": 60}}
+    for key in MODELS:
+        adapter = adapter_for(key, nozzle_type="brass")
+        assert adapter.gcode_problems(good_gcode(key), state=state) == [], key
+
+
 def test_toolpath_outside_the_bed_or_height_is_refused_for_creality_and_anycubic():
     for key in MODELS:
         a = adapter_for(key)
