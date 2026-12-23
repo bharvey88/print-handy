@@ -110,9 +110,11 @@ AMBIENT_GLOBALS_PROBE = r"""(() => {
 EXPECTED_AMBIENT_GLOBALS = set()
 
 
-@unittest.skipUnless(BROWSER_SMOKE, GATE_REASON)
-class WebUIBrowserSmokeTests(unittest.TestCase):
-    """The gated smoke set. Each test gets a fresh server + browser page."""
+class BrowserCase(unittest.TestCase):
+    """A fresh seeded server and a real browser page for each test."""
+
+    # Lines a subclass appends to the settings file the server loads.
+    extra_settings = ""
 
     @classmethod
     def setUpClass(cls):
@@ -143,7 +145,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, True))
         local = self.tmp / "local.yaml"
         local.write_text(f"paths:\n  state_home: {self.tmp}/hermes\n"
-                         "webui:\n  enabled: true\n  port: 8765\n")
+                         "webui:\n  enabled: true\n  port: 8765\n" + self.extra_settings)
         self.environ = {"PRINT_HANDY_CONFIG": str(local), "WEBUI_ACCESS_TOKEN": TOKEN}
         data = settings.load(local=local, environ=self.environ)
         from tests.fixtures.webui_seeded import SeededWebUI
@@ -190,20 +192,48 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
 
     # -- helpers -------------------------------------------------------
 
+    def _is_expected_refusal(self, url):
+        return self._expected_settings_refusal and url == self.base + "/config/save"
+
+    def _record_console_error(self, message):
+        if message.type == "error":
+            text = message.text
+            if ("status of 400" in text or "status of 409" in text) \
+                    and self._is_expected_refusal(message.location.get("url")):
+                return
+            self.console_errors.append(text)
+
+    def _record_ambient_global(self, source, prop, how, caller):
+        path = urlsplit(source["frame"].url).path
+        if (path, prop, how) in EXPECTED_AMBIENT_GLOBALS:
+            self.ambient_expected_fired.add((path, prop, how))
+        else:
+            self.ambient_globals.append((path, prop, how, caller))
+
+    def _record_response_error(self, response):
+        expected = (self._is_expected_refusal(response.url) and response.status in (400, 409)
+                    and response.request.method == "POST")
+        if response.status >= 400 and not expected:
+            self.console_errors.append(f"HTTP {response.status}: {response.url}")
+
     def login(self):
         self.page.goto(self.base + "/login")
         self.page.fill('input[name="token"]', TOKEN)
         self.page.click('button[type="submit"], input[type="submit"]')
         self.page.wait_for_load_state("load")
 
-    # -- the smoke set ---------------------------------------------------
+
+@unittest.skipUnless(BROWSER_SMOKE, GATE_REASON)
+class WebUIBrowserSmokeTests(BrowserCase):
+    """The gated smoke set."""
 
     def test_seeded_layout_audit(self):
         from unittest.mock import patch
 
         from print_handy import firmware_update, settings
         from print_handy.webui import firmware_page, screen, server, upload, walkthrough
-        from tests.webui_layout_audit import PAGE_ROUTES, PAGE_SELECTORS, VIEWPORTS, measure_layout
+        from tests.webui_layout_audit import (
+            PAGE_ROUTES, PAGE_SELECTORS, VIEWPORTS, content_problems, measure_layout)
 
         self.login()
         data = self.httpd.settings_data
@@ -284,6 +314,7 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
                         self.assertLessEqual(audit["docWidth"], width + 2, f"document overflow {pattern}")
                         self.assertEqual(audit["overflow"], [], f"element overflow {pattern}")
                         self.assertEqual(audit["oneChar"], [], f"one-character line {pattern}")
+                        self.assertEqual(content_problems(self.page), {}, f"unreadable content {pattern}")
                         if width == 375:
                             self.assertEqual(audit["smallTargets"], [], f"target below 44px {pattern}")
                         if pattern == "/":
@@ -550,30 +581,6 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         self.assertTrue(restart.is_visible())
         self.page.goto(self.base + "/config?section=camera")
         self.assertFalse(restart.is_visible())
-
-    def _is_expected_refusal(self, url):
-        return self._expected_settings_refusal and url == self.base + "/config/save"
-
-    def _record_console_error(self, message):
-        if message.type == "error":
-            text = message.text
-            if ("status of 400" in text or "status of 409" in text) \
-                    and self._is_expected_refusal(message.location.get("url")):
-                return
-            self.console_errors.append(text)
-
-    def _record_ambient_global(self, source, prop, how, caller):
-        path = urlsplit(source["frame"].url).path
-        if (path, prop, how) in EXPECTED_AMBIENT_GLOBALS:
-            self.ambient_expected_fired.add((path, prop, how))
-        else:
-            self.ambient_globals.append((path, prop, how, caller))
-
-    def _record_response_error(self, response):
-        expected = (self._is_expected_refusal(response.url) and response.status in (400, 409)
-                    and response.request.method == "POST")
-        if response.status >= 400 and not expected:
-            self.console_errors.append(f"HTTP {response.status}: {response.url}")
 
     def _open_fold_of(self, name):
         # Advanced fields sit in the closed "Show advanced settings" fold.
@@ -1089,7 +1096,6 @@ class WebUIBrowserSmokeTests(unittest.TestCase):
         text = f"Reply to {sent}"
         reply(text, sent)
         page.locator("body", has_text=text).wait_for(timeout=20000)
-
 
     def test_spools_page_has_no_horizontal_overflow_across_phone_and_tablet_widths(self):
         """#1762: Spools page passes layout audit at 375 / 390 / 430 / 768 and formats weights in whole grams."""

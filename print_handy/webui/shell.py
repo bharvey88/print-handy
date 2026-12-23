@@ -226,6 +226,7 @@ input, select, textarea {
   border: 1px solid var(--color-line); border-radius: var(--radius-card);
 }
 input[type="checkbox"] { width: 1.25rem; height: 1.25rem; min-height: 1.25rem; accent-color: var(--color-accent); vertical-align: middle; }
+input[type="radio"] { width: 1.25rem; height: 1.25rem; accent-color: var(--color-accent); vertical-align: middle; }
 input:disabled, select:disabled, textarea:disabled { opacity: 0.55; }
 button, .button {
   display: inline-block; padding: 0.5rem 1rem; font: inherit; font-weight: 500;
@@ -390,7 +391,14 @@ button.danger[data-estop]:hover, button.danger[data-estop]:focus-visible { backg
 .disc.square { border-radius: 2px; box-shadow: 0 0 0 1px var(--color-text); }
 .disc.empty { border-style: dashed; }
 .shelf-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; }
-.recent-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--color-line); }
+.status-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.phone-fold > summary { cursor: pointer; }
+.phone-fold > summary > h2 { display: inline; }
+.firmware-report { white-space: pre-wrap; overflow-wrap: break-word; }
+.readiness-command { overflow-wrap: anywhere; }
+.recent-row { display: flex; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--color-line); }
+.recent-row > :first-child { min-width: 0; }
+.recent-row > .muted:last-child { flex: none; }
 .recent-row:last-child { border-bottom: none; }
 ol.steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 1rem 0; padding: 0; font-size: 0.875rem; }
 ol.steps li { padding: 0.3rem 0.75rem; border-radius: var(--radius-card); background: var(--color-surface); color: var(--color-muted); border: 1px solid var(--color-line); }
@@ -500,6 +508,41 @@ img { max-width: 100%; }
   .firmware-help code { overflow-wrap: anywhere; }
   .slot-link { min-height: 10rem; }
   .slot-link .slot-action { white-space: normal; }
+  /* Status on a phone (#1765): each filament slot is one row with room for
+     a long name, and the row itself is the link. */
+  .status-grid .card { margin: var(--space-2) 0; padding: var(--space-3) var(--space-4); }
+  .status-grid .dash-health:has(> [data-ok]) { display: none; }
+  /* The printer's own card, right below, shows the same job. */
+  .status-head .card > .job-line, .status-head .card > .progress,
+  .status-head .card > .progress ~ p { display: none; }
+  .status-grid .dash-job { flex-wrap: nowrap; }
+  .status-grid .dash-job > :last-child { min-width: 0; font-size: var(--text-sm); }
+  .status-grid .dash-job p { margin: var(--space-1) 0 0; }
+  .status-grid .dash-panel { margin-top: var(--space-2); padding-top: var(--space-2); }
+  .status-grid .dash-panel h3 { margin-bottom: 0; }
+  .status-grid .card.phone-fold, .status-grid .dash-card > .disclosure { padding-top: 0; padding-bottom: 0; }
+  .status-grid .card.phone-fold[open], .status-grid .dash-card > .disclosure[open] { padding-bottom: var(--space-3); }
+  .status-grid .slots { flex-direction: column; gap: 0; margin: var(--space-1) 0; }
+  .status-grid .slot {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto;
+    column-gap: var(--space-2); align-items: center; width: 100%;
+    min-height: 2.75rem; padding: 0.125rem 0; text-align: left; font-size: var(--text-sm);
+  }
+  .status-grid .slot > .muted, .status-grid .temp-box > .muted { font-size: var(--text-xs); }
+  .status-grid .slot > .disc { grid-row: 1 / 3; width: 1.75rem; height: 1.75rem; margin: 0; }
+  .status-grid .slot > :nth-child(2) { grid-column: 2 / 4; }
+  .status-grid .slot > :nth-child(3) { grid-column: 2; }
+  .status-grid .slot > .slot-action { display: none; }
+  .status-grid .slot-link::after { content: "→"; grid-area: 1 / 4 / 3 / 5; color: var(--color-accent); }
+  .status-grid .ring-wrap { flex: none; width: 6rem; height: 6rem; }
+  .status-grid .ring-center { font-size: var(--text-xs); }
+  .status-grid .ring-center .pct { font-size: 1.25rem; }
+  .status-grid .temps { gap: var(--space-2); margin-top: var(--space-2); }
+  .status-grid .temp-box { padding: var(--space-1) var(--space-3); }
+  .status-grid .temp-box .v { font-size: var(--text-lg); }
+  .phone-fold > summary { display: flex; align-items: center; }
+  .phone-fold > summary::before { content: "▸"; margin-right: var(--space-2); }
+  .phone-fold[open] > summary::before { content: "▾"; }
   nav.pills { width: 100%; }
   header.site nav.pills { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
   header.site nav.pills a { flex: 0 0 auto; white-space: nowrap; }
@@ -518,6 +561,8 @@ img { max-width: 100%; }
     display: inline-flex; align-items: center; gap: 0.5rem;
     min-height: 2.75rem; min-width: 2.75rem; box-sizing: border-box;
   }
+  /* The tap target already leaves room below the label, so the help stays by its own box. */
+  .field:has(> input[type="checkbox"]) > label[for] { margin-bottom: 0; }
   .spools-page > nav[aria-label="Printer"] a { display: inline-flex; align-items: center; min-height: 2.75rem; box-sizing: border-box; }
   /* Keep the brand and quick destinations readable above full-width tabs. */
   header.site .wrap { gap: 0.5rem; }
@@ -534,11 +579,23 @@ img { max-width: 100%; }
 }
 @media (min-width: 40.001rem) and (max-width: 63.999rem) {
   .wrap { padding: 0 var(--space-5); }
+  /* Seven columns on a tablet: the name column keeps room for a whole word. */
+  .design-catalog { font-size: var(--text-sm); }
+  .design-catalog th, .design-catalog td { padding: var(--space-2); }
+  .design-catalog td.wrap-anywhere { min-width: 14rem; }
 }
 @media (min-width: 64rem) {
   .wrap.wide { max-width: var(--content-wide); }
   .two-col { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
   .dash-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); align-items: start; }
+  .status-grid {
+    grid-template: "cards head" auto "cards side" 1fr / minmax(0, 1.4fr) minmax(0, 1fr);
+    column-gap: var(--space-4);
+  }
+  .status-head { grid-area: head; }
+  .status-cards { grid-area: cards; }
+  .status-side { grid-area: side; }
+  .status-grid .dash-top { grid-template-columns: minmax(0, 1fr); }
   .config-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; gap: 1.5rem; }
   .config-side .section-picker { display: none; }
   .config-side nav.config-tabs { display: flex; flex-direction: column; overflow-x: visible; }
@@ -958,6 +1015,13 @@ def render_field(label_html, control_html, *, help_text="", error_text="", extra
         parts.append(f'<p class="help"{help_id_attr}>{_esc(help_text)}</p>')
     parts.append("</div>")
     return "".join(parts)
+
+
+# Closes every ``data-phone-fold`` disclosure on a phone. They are rendered open,
+# so without JavaScript nothing is out of reach. Goes after the folds it closes.
+PHONE_FOLD_SCRIPT = (
+    "if(window.matchMedia('(max-width: 40rem)').matches){"
+    "document.querySelectorAll('details[data-phone-fold]').forEach(function(d){d.open=false;});}")
 
 
 def render_disclosure(summary, body_html, *, open=False, attrs=""):
