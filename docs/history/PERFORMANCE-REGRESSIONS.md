@@ -43,6 +43,13 @@ add an entry whenever a slowdown is reported or found (#1392).
 
 Newest first. "Guard" is what fails if it comes back; "none" is a known gap.
 
+### 2.3.9: "Which plate is next?" read every plate once per plate (#2230)
+- **Seen:** synthetic plates on a developer PC (Linux, Python 3.12, other work running; two runs before, at least three after): eight 25 MB plates held the bot 12.3 and 12.4 s before the question appeared, four 57 MB plates 7.0 and 7.1 s. Not measured on a live install.
+- **Cause:** a plate's label looks its job up with `find_job`, and `plates_of` then reads the whole G-code of every plate in that job for its time and grams, so N plates cost N x N reads (twice that when each plate prints with several slots). `/print-next` and the "Which plate prints first?" question after a split slice both did this on the event loop, so every chat and button waited too.
+- **Fix:** `_plate_facts` reads a plate once per file identity (path, size, mtime) for its time, total grams and per-tool grams, and its searches start at the line that holds their words. Both questions run it in a worker thread. The same plates take 0.26 to 0.29 s and 0.40 to 0.44 s, with the loop held 0.04 s at most. The labels are identical, and the hash checks before a start still read the file.
+- **Guard:** `tests/pipeline/test_plate_question_reads_off_loop.py` (one read per plate for 20 plates, a rewritten file is read again, both questions stay off the main thread, the shortened searches match the full ones).
+- **Lesson:** a display helper that looks harmless for one item can hide a pass over all of them. Count reads for the whole question, not for one label.
+
 ### 2.3.9: Discord timing profile drift on EPYC 9V45 (cause unverified)
 - **Seen:** CI run 50535901060, `discord-timing` artifact, median of 5 on AMD EPYC 9V45. The per-CPU profile has 94 raised metrics across 81 cases versus the prior profile recorded for 2.3.4. The largest individual rise is 0.19 s; the default baseline and other CPU profiles are unchanged.
 - **Cause:** unverified; no case-specific runtime cause was isolated across the release-range changes. Each raised case retains `raised_from` and a fresh reason in `tests/corpus/timing_baseline.json` under `by_cpu["AMD EPYC 9V45 96-Core Processor"]`.
