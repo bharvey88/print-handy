@@ -43,13 +43,6 @@ add an entry whenever a slowdown is reported or found (#1392).
 
 Newest first. "Guard" is what fails if it comes back; "none" is a known gap.
 
-### 2.3.9: `/print-stop` and `/print-resume` hashed the whole archive to name one print (#2230)
-- **Seen:** synthetic 20 MB plates on a cloud machine (Linux, 4 cores, Python 3.13; two runs each): naming the running print held the bot 0.7 s with 50 archived jobs and 1.4 s with 100, and grows with the archive. Now 0.08 s for the first lookup and 0.02 s after it with either archive, with the loop held 0.02 s at most. After the tap on a 57 MB plate, 2.67 and 2.68 s became 2.38 and 2.40 s. Not measured on a live install.
-- **Cause:** the printer reports the uploaded name (title, plate stem, SHA256). `find_job` compared it with every archived job whose plate has the same stem by hashing that job's G-code, and nearly every job has a `plate_1`. Both commands did this on the event loop before asking their question, so an urgent Stop waited and every other chat waited too. The start tap also read the whole plate once more for an estimate no message used.
-- **Fix:** the job whose own title and plate make that name is tried first, and only its file is hashed; the hash must still match. A renamed job, another printer's job or an unknown file gets the same full search as before. Both commands look the name up in a worker thread. The unused estimate read is gone.
-- **Guard:** `tests/runtime/test_print_name_lookup_reads.py` (one file hashed for 30 jobs, answers against a frozen copy of the old search, both commands off the main thread, one text read of the plate after the start tap).
-- **Lesson:** a hash in a name is a check, not an index. Use the readable part to pick the file, then hash that one.
-
 ### 2.3.9: "Which plate is next?" read every plate once per plate (#2230)
 - **Seen:** synthetic plates on a developer PC (Linux, Python 3.12, other work running; two runs before, at least three after): eight 25 MB plates held the bot 12.3 and 12.4 s before the question appeared, four 57 MB plates 7.0 and 7.1 s. Not measured on a live install.
 - **Cause:** a plate's label looks its job up with `find_job`, and `plates_of` then reads the whole G-code of every plate in that job for its time and grams, so N plates cost N x N reads (twice that when each plate prints with several slots). `/print-next` and the "Which plate prints first?" question after a split slice both did this on the event loop, so every chat and button waited too.
@@ -63,6 +56,13 @@ Newest first. "Guard" is what fails if it comes back; "none" is a known gap.
 - **Fix:** none claimed; this is a measurement re-record, not a code change.
 - **Guard:** `discord-timing` and its existing 0.35 s minimum slack and cumulative-drift rules; thresholds are unchanged.
 - **Lesson:** keep CPU-specific data separate and disclose unexplained drift rather than letting it silently affect the default profile.
+
+### 2.3.9: /print-again and the start post read whole plates on the event loop
+- **Seen:** synthetic plates on a developer PC (Linux, Python 3.12, other work running, so runs vary; the quietest two runs each way): after the Start tap on a 57 MB plate the bot was held 0.45 and 0.44 s for the estimate, and 0.48 and 0.43 s more for the start post. With four 25 MB plates in the job the start post held it 0.84 and 0.80 s. Not measured on a live install.
+- **Cause:** `/print-again` read the G-code on the loop for the estimate, and again for the figures in a several-copies or next-copy question. `_announce_command_start`, which the plate, Print as sliced and Retry buttons use too, called `find_job` there, and that reads every plate of the job.
+- **Fix:** those calls run in a worker thread through `owned_worker.in_thread`. Order, wording and the hash checks before a start are unchanged. The same plates hold the loop 0.20 to 0.22 s, and 0.10 to 0.11 s for the four-plate start post. The rest is Python's interpreter lock: one search over a whole plate keeps every other thread waiting until it ends.
+- **Guard:** `tests/runtime/test_print_again_off_loop.py` (no plate is read on the main thread; a second command, a second tap or a shutdown during a read starts and announces nothing more).
+- **Lesson:** a thread frees the loop only between long C calls. Measure how long the loop is held, not only which thread does the work.
 
 ### 2.3.9: real-Orca first-prompt rises below same-runner repeat ranges (cause unverified)
 - **Seen:** CI run 50535901060, `slicer-timing-real` artifact, median of 3 on Intel Xeon 6975P-C. `plates-multicolor/direct` first-prompt rose 0.07→0.08 s and `witch-ghost-cults3d/direct` rose 0.05→0.06 s.
