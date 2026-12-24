@@ -2177,7 +2177,9 @@ async def _offer_force_restart(adapter, source, key, message, timeout=None, prin
 
 async def _pick_plate(adapter, source, key, parts, timeout=None):
     """One picker for a split job: index of the plate to print first, or None for Cancel."""
-    labels = [print_next.plate_choice_label(part, part.get('plate')) for part in parts]
+    # Off the loop: a label's time and colors come from reading whole plates of G-code.
+    labels = await owned_worker.in_thread(
+        lambda: [print_next.plate_choice_label(part, part.get('plate')) for part in parts])
     picked = await _ask(adapter, source, key, 'Which plate prints first?', labels + ['Cancel'], timeout)
     return picked if picked < len(parts) else None
 
@@ -6803,7 +6805,7 @@ async def _prepare_link(event, adapter, state, root, timeout=None, reuse=None, p
                 return {'action': 'skip', 'reason': 'operator did not start the sliced plate'}
             receipt['first_plate'] = parts[picked_plate]['id']
         first = Path(gcodes[picked_plate])
-        exact_job, exact_plate = print_summary.find_job(str(first))
+        exact_job, exact_plate = await owned_worker.in_thread(print_summary.find_job, str(first))
         if exact_job is None or exact_plate is None:
             raise ValueError('sliced artifact has no exact JOB.json record; refusing preparation message and start')
         # Off the loop: a large plate's G-code read and scanned on the loop held the bot
