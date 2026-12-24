@@ -10,8 +10,10 @@ Option 1 and says why.
 
 What it does and does not decide:
 
-* It never makes geometry. A joined part exists only when the design drew it
-  and it rendered; nothing here fuses, cuts, turns over or edits a part file.
+* It makes geometry in one case only: a design that says ``// May join: [2, 3]``
+  gets one more option, with those parts unioned by :mod:`.design_join`. That
+  option is never chosen here, only by the person. Nothing cuts, fills, turns
+  over or edits a part file.
 * Plates come from the repository's own hull packer (``plate_merge.pack_polygon``)
   with the target printer's margins, spacing and bed exclusions, the skirt its
   slicer profile turns on, plus the brim and prime tower the design declares.
@@ -68,6 +70,9 @@ MIN_EDGE_MM = 1.0
 OPENING_INSET_MM = 0.05
 PREVIEW_LIMIT_S = 10.0      # for the assembled pictures of all options together
 
+# Said of a part joined here, whatever the checks found.
+JOIN_NOT_CHECKED = ("strength", "heat", "airflow", "fastener fit", "snaps")
+
 NOT_MEASURED = ("Not measured for any option: strength, heat or creep, fastener fit, airflow "
                 "and slicer clearance.")
 
@@ -89,6 +94,11 @@ _ZONE = re.compile(r"^[ \t]*//[ \t]*keep[ \t-]+clear[ \t]+([^:\[\r\n]{1,60}?)[ \
                    r"(?:[ \t]*;[ \t]*open[ \t]*=[ \t]*([+-][xyz]))?[ \t]*$", re.I | re.M)
 _ZONE_ATTEMPT = re.compile(
     r"^[ \t]*//[ \t]*keep[ \t-]+clear\b(?:[^\r\n]*\[|[^\r\n]*:[^\r\n]*\d)[^\r\n]*$", re.I | re.M)
+_MAY_JOIN = re.compile(
+    r"^[ \t]*//[ \t]*may[ \t]+join[ \t]*:[ \t]*(\[[^\]\r\n]*\])[ \t]*$", re.I | re.M)
+_MAY_JOIN_ATTEMPT = re.compile(
+    r"^[ \t]*//[ \t]*may[ \t-]+(?:be[ \t]+)?join(?:ed)?\b(?:[ \t]*\d|[^\r\n]*[:=\[]"
+    r"|[^\r\n]*\bparts?\b[^\r\n]*\d)[^\r\n]*$", re.I | re.M)
 _REQUIRES = re.compile(r"^[ \t]*//[ \t]*requires?\b[ \t]*:?[ \t]*(.*?)[ \t]*$", re.I | re.M)
 
 
@@ -204,19 +214,47 @@ def _levels(members, prints):
     return levels
 
 
+def _read_may_join(text, count, options):
+    """The parts of Option 1 that may become one part, or None."""
+    lines = _MAY_JOIN.findall(text)
+    if not lines:
+        return None
+    where = "the '// May join:' line"
+    if len(lines) > 1:
+        raise ValueError(f"{where} appears twice; name the parts that may be one part on one line")
+    members = _part_numbers(lines[0], where, count)
+    if len(members) < 2:
+        raise ValueError(f"{where} names only part {members[0]}; name at least two parts, or "
+                         "remove the line")
+    outside = sorted(set(members) - set(options[0]["parts"]))
+    if outside:
+        raise ValueError(f"{where} names part {outside[0]}, which Option 1 does not print")
+    if len(options) >= MAX_OPTIONS:
+        raise ValueError(f"{where} adds one more option, and at most {MAX_OPTIONS} options are "
+                         "compared; remove an option or the line")
+    return members
+
+
+def option_count(declared) -> int:
+    """How many options there are to choose from, the one joined here included."""
+    return len(declared["options"]) + bool(declared.get("may_join"))
+
+
 def read_options(source, names) -> dict:
     """What a multi-part design declares about its build options, validated.
 
     Returns ``{"options": [{"number", "parts", "joints", "hardware"}...],
     "use": int | None, "print": {part: {...}}, "keep_clear": [{"name", "lo",
-    "hi", "open": "+x".."-z" | None}], "requires": [text]}``. Without ``// Option N:`` lines there is one
-    option holding every part. Raises ValueError in words the model can act on;
+    "hi", "open": "+x".."-z" | None}], "requires": [text], "may_join": [part] | None}``.
+    Without ``// Option N:`` lines there is one option holding every part. The parts of
+    ``may_join`` are in the order written; the option made from them is numbered after
+    the declared ones. Raises ValueError in words the model can act on;
     a line that is meant as a declaration is refused, never skipped.
     """
     text, count = str(source or ""), len(names)
     everything = list(range(1, count + 1))
     out = {"options": [{"number": 1, "parts": everything, "joints": None, "hardware": None}],
-           "use": None, "print": {}, "keep_clear": [], "requires": []}
+           "use": None, "print": {}, "keep_clear": [], "requires": [], "may_join": None}
     if not names:
         return out
     _strict(_OPTION_ATTEMPT, _OPTION, text,
@@ -225,6 +263,7 @@ def read_options(source, names) -> dict:
     _strict(_PRINT_ATTEMPT, _PRINT, text,
             "// Print N: color=black; material=PETG; supports=none; brim=5; after=[1]")
     _strict(_ZONE_ATTEMPT, _ZONE, text, "// Keep clear <name>: [x0, y0, z0] to [x1, y1, z1]; open=+z")
+    _strict(_MAY_JOIN_ATTEMPT, _MAY_JOIN, text, "// May join: [2, 3]")
 
     found = {}
     for number_text, body in _OPTION.findall(text):
@@ -254,11 +293,12 @@ def read_options(source, names) -> dict:
             raise ValueError(f"part {unused[0]} is in no '// Option N:' line; add it to the "
                              "options that print it")
         out["options"] = options
+    out["may_join"] = _read_may_join(text, count, out["options"])
     uses = _USE.findall(text)
     if uses:
-        if len(uses) > 1 or not 1 <= int(uses[0]) <= len(out["options"]):
+        if len(uses) > 1 or not 1 <= int(uses[0]) <= option_count(out):
             raise ValueError("the '// Use option:' line must appear once and name one of the "
-                             f"{len(out['options'])} options")
+                             f"{option_count(out)} options")
         out["use"] = int(uses[0])
     out["print"] = _read_print(text, count)
     _levels(everything, out["print"])
@@ -306,7 +346,8 @@ def choose_option(source, names, instruction):
     except ValueError:
         return None
     wanted = None if match[1].casefold().startswith("auto") else int(match[1])
-    if len(declared["options"]) < 2 or (wanted and not 1 <= wanted <= len(declared["options"])):
+    count = option_count(declared)
+    if count < 2 or (wanted and not 1 <= wanted <= count):
         return None
     body = re.sub(_USE.pattern + r"\n?", "", source, flags=re.I | re.M)
     if wanted:
@@ -713,7 +754,9 @@ def _compare(option, base, parts, base_parts, *, declared, record, review):
             rejected.append(f"the assembled outline differs from Option 1 by {off:.1f} mm")
     if option["solid_volume_cm3"] is None or base["solid_volume_cm3"] is None \
             or option["solid_volume_cm3"] < MIN_VOLUME_RATIO * base["solid_volume_cm3"]:
-        decision.append("it has clearly less material than Option 1, or its volume is unknown")
+        # Joining may not lose material, so for a part made here it is a failed check.
+        (rejected if option.get("joined") else decision).append(
+            "it has clearly less material than Option 1, or its volume is unknown")
     unmeasured = list(declared["requires"])
     if record.get("rack_units") or any(p["role"] == "rack_ear" for p in base_parts):
         unmeasured.append("rack load path")
@@ -727,8 +770,11 @@ def _count(number, noun):
 
 def _option_line(option):
     title = f"Option {option['number']}" + (" (as designed)" if option["number"] == 1 else "")
+    if option.get("joined"):
+        names = option["joined"]["names"]
+        title += " joins " + ", ".join(names[:-1]) + f" and {names[-1]}"
     if "printed_parts" not in option:
-        return f"{title}: not measured."
+        return f"{title}: not made." if option.get("joined") else f"{title}: not measured."
     plates = option["plates"]
     text = f"{title}: {_count(option['printed_parts'], 'printed part')} " + (
         f"on {_count(len(plates), 'plate')}" if plates
@@ -769,6 +815,81 @@ def _plate_lines(option, parts):
     return out
 
 
+def _join_members(declared, files, measured, *, timeout_s):
+    """The parts of ``declared["may_join"]`` as one measured part.
+
+    It carries what its parts declare. Parts that differ in color, material or
+    order are refused by :func:`_compare`, like a joined part the design drew.
+    Raises ``design_join.JoinRefused`` with the reason when there is no such part.
+    """
+    from . import design_join
+    members = [measured[i] for i in declared["may_join"]]
+    loose = [p["name"] for p in members if p["report"].transform is None]
+    if loose:
+        raise design_join.JoinRefused(", ".join(loose) + (" has" if len(loose) == 1 else " have")
+                                      + " no declared place in the assembly")
+    if sum(p["faces"] for p in members) > MAX_OPTION_FACES:
+        raise design_join.JoinRefused(f"the parts have over {MAX_OPTION_FACES} faces, too many to "
+                                      "join here")
+    index = max([*files, *(row["index"] for row in declared.get("missing") or [])]) + 1
+    taken = {path.name for path, _row in files.values()}
+    name = "joined-part.stl" if "joined-part.stl" not in taken else f"joined-part-{index}.stl"
+    target = members[0]["path"].with_name(name)
+    transform = design_join.join([(p["name"], p["path"], p["report"].transform) for p in members],
+                                 target, timeout_s=timeout_s)
+    row = {"file": target.name, "part": " + ".join(p["name"] for p in members), "index": index,
+           "role": "rack_ear" if any(p["role"] == "rack_ear" for p in members) else "structural",
+           "assembly_transform": transform}
+    told = {key: members[0]["print"][key] for key in ("colors", "material")
+            if members[0]["print"].get(key)}
+    brim = max(p["print"].get("brim_mm") or 0.0 for p in members)
+    if brim:
+        told["brim_mm"] = brim
+    if any(p["print"].get("supports") == "slicer" for p in members):
+        told["supports"] = "slicer"
+    return _measure(target, row, {index: told})
+
+
+def _joined_option(declared, files, measured, *, base, timeout_s, describe, compare):
+    """The option in which the parts that may be joined are one: (result, its part or None)."""
+    from .design_join import JoinRefused
+    members, number = declared["may_join"], len(declared["options"]) + 1
+    kept = [i for i in declared["options"][0]["parts"] if i not in members]
+    joined = {"parts": members,
+              "names": [files[i][1]["part"] if i in files else f"part {i}" for i in members],
+              "not_checked": list(JOIN_NOT_CHECKED)}
+
+    def refused(reason):
+        # Nothing was made, so its parts are still the ones of Option 1.
+        return {"number": number, "parts": list(declared["options"][0]["parts"]),
+                "joined": joined, "rejected": [reason], "needs_decision": [], "notes": []}, None
+    if "printed_parts" not in base:
+        return refused("Option 1 could not be measured to compare with")
+    if timeout_s < 1:
+        return refused("the time limit for comparing options ran out")
+    try:
+        part = _join_members(declared, files, measured, timeout_s=timeout_s)
+    except JoinRefused as exc:
+        return refused(str(exc))
+    except Exception as exc:
+        logger.warning("design parts could not be joined: %r", exc)
+        return refused("the parts could not be joined")
+    parts = [*(measured[i] for i in kept), part]
+    result = describe({"number": number, "parts": [*kept, part["index"]], "joints": None,
+                       "hardware": None}, parts)
+    result["joined"] = joined
+    compare(result, parts)
+    return result, part
+
+
+def _not_checked_line(result, base):
+    """What the checks did not look at in a part joined here."""
+    holes = (f"Option 1 declares hardware ({base['hardware']}); any holes for it"
+             if base.get("hardware") else "Any screw holes")
+    return ("Not checked: " + ", ".join(result["joined"]["not_checked"])
+            + f". {holes} in the joined parts are not looked for and stay open.")
+
+
 def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
     """Compare a multi-part design's options and return the one to hand over.
 
@@ -778,14 +899,15 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
     Returns ``paths`` and ``record`` for the chosen option only, with the
     declarations resolved off the record; ``lines`` in chat words; ``plan``,
     the JSON-ready record of every option with its measurements and reasons;
-    and ``blocked``, True when the choice may not be handed over. The final
-    review of the chosen files is still the caller's to run.
+    ``blocked``, True when the choice may not be handed over; and ``joined``,
+    the file made for a ``// May join:`` line, if any. The final review of the
+    chosen files is still the caller's to run.
     """
     started = clock()
     declared = record.get("design_options") or {
         "options": [{"number": 1, "parts": [r["index"] for r in record["parts"]],
                      "joints": None, "hardware": None}],
-        "use": None, "print": {}, "keep_clear": [], "requires": []}
+        "use": None, "print": {}, "keep_clear": [], "requires": [], "may_join": None}
     clean = {k: v for k, v in record.items() if k != "design_options"}
     files = {row["index"]: (Path(path), row) for path, row in zip(paths, record["parts"], strict=True)}
     missing = {row["index"]: row for row in declared.get("missing") or []}
@@ -838,6 +960,19 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
             _compare(result, results[0], parts, base_parts, declared=declared, record=clean,
                      review=review)
     late = late or clock() - started > TIME_LIMIT_S
+    # Last, and after ``late`` is settled: a slow union costs only its own option,
+    # never the choice between the ones the design drew.
+    made = None
+    if declared.get("may_join"):
+        result, made = _joined_option(
+            declared, files, measured, base=results[0],
+            timeout_s=0 if late else TIME_LIMIT_S - (clock() - started),
+            describe=lambda option, parts: _describe(option, parts, bed, bed_problem),
+            compare=lambda option, parts: _compare(option, results[0], parts, base_parts,
+                                                   declared=declared, record=clean, review=review))
+        results.append(result)
+        if made:
+            measured[made["index"]], files[made["index"]] = made, (made["path"], made["row"])
 
     def jobs(result):
         return (len(result["plates"]) if result.get("plates") else math.inf,
@@ -852,7 +987,7 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
     else:
         for result in results[1:]:
             if not late and not result["rejected"] and not result["needs_decision"] \
-                    and jobs(result) < jobs(chosen):
+                    and not result.get("joined") and jobs(result) < jobs(chosen):
                 chosen = result
         why = (f"Option {chosen['number']} is used: it needs the fewest print jobs, then the "
                "fewest printed parts, of the options that passed."
@@ -871,8 +1006,10 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
             lines.append(("Problem: " if result is chosen else "Not used: ")
                          + "; ".join(result["rejected"][:3])
                          + (f"; and {more} more" if more > 0 else "") + ".")
-        elif result["needs_decision"] and result is not chosen:
-            lines.append("Not used on its own: " + "; ".join(result["needs_decision"])
+        elif (result["needs_decision"] or result.get("joined")) and result is not chosen:
+            own = (["Print Handy never picks a part it joined itself"] if result.get("joined")
+                   else [])
+            lines.append("Not used on its own: " + "; ".join([*own, *result["needs_decision"]])
                          + f". It is yours to choose: say \"use option {result['number']}\" on the "
                            "design before Slice it.")
         elif result["needs_decision"]:
@@ -880,6 +1017,8 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
         elif result is not chosen and result is not results[0]:
             lines.append("Not used: it does not need fewer plates or parts, or the time limit ran "
                          "out.")
+        if result.get("joined") and "printed_parts" in result:
+            lines.append(_not_checked_line(result, results[0]))
         lines += [f"Note: {note}." for note in result["notes"]]
     if why:
         lines.append(why)
@@ -899,7 +1038,7 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
     lines.append(NOT_MEASURED)
     return {"paths": [files[i][0] for i in ids],
             "record": dict(clean, parts=[files[i][1] for i in ids]),
-            "lines": lines, "blocked": blocked,
+            "lines": lines, "blocked": blocked, "joined": [made["path"]] if made else [],
             "plan": {"schema": "design_part_plan_v1", "provisional": True,
                      "chosen": chosen["number"], "chosen_by": "user" if declared["use"] else "pass",
                      "blocked": blocked, "time_limit_reached": late,
@@ -968,4 +1107,4 @@ def assembled_previews(plan, paths, folder, stem, *, clock=time.monotonic):
 
 
 __all__ = ["MAX_OPTIONS", "NOT_MEASURED", "assembled_previews", "choose_option", "minimize",
-           "plan_plates", "read_options"]
+           "option_count", "plan_plates", "read_options"]

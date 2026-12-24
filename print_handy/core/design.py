@@ -872,7 +872,12 @@ _SYSTEM_PROMPT = (
     "multi-part design could also be joined into one part that still fits the bed, draw both: "
     "list the joined part on the Parts line too, and add '// Option 1: parts=[1, 2, 3]; "
     "joints=4; hardware=8 M4 screws' for the safe design and '// Option 2: parts=[1, 4]; "
-    "joints=2' for the alternative, with an Assembly line for every part. Never join parts "
+    "joints=2' for the alternative, with an Assembly line for every part. If you do not draw "
+    "the joined part but some parts of Option 1 could safely be printed as one, add one line "
+    "'// May join: [2, 3]' instead: Print Handy joins those parts where their Assembly lines put "
+    "them, and the user decides. Name first the part whose print orientation the joined part "
+    "keeps. Only name parts that touch face to face with no clearance, and leave at least one "
+    "other part. Never name a hinge, a lid, or a part that moves or must come off. Never join parts "
     "across a span longer than the bed, and never leave out a part, color or material to "
     "lower the count. Say what every option must keep: '// Keep clear <name>: [x0, y0, z0] to "
     "[x1, y1, z1]' (mm in the assembly, low corner to high corner) for each port, vent, strap "
@@ -2054,14 +2059,20 @@ def _option_lines(scad) -> list:
     except ValueError:
         return []
     options = declared["options"]
-    if len(options) < 2:
+    if design_options.option_count(declared) < 2:
         return []
     listed = "; ".join(f"option {o['number']}: " + ", ".join(names[i - 1] for i in o["parts"])
                        for o in options)
+    now = ("Slice it compares them and keeps option 1 unless another one passes its checks with "
+           "fewer print jobs or parts. ")
+    if declared["may_join"]:
+        names = [names[i - 1] for i in declared["may_join"]]
+        listed += (f"; option {len(options) + 1}: option 1 with {', '.join(names[:-1])} and "
+                   f"{names[-1]} joined into one part")
+        now = ((now if len(options) > 1 else "Slice it keeps option 1. ")
+               + f"Option {len(options) + 1} is made then, and used only when you choose it. ")
     now = (f"Option {declared['use']} is chosen; \"use option auto\" clears that."
-           if declared["use"] else
-           "Slice it compares them and keeps option 1 unless another one passes its checks with "
-           "fewer print jobs or parts. Say \"use option 2\" to choose one yourself.")
+           if declared["use"] else now + "Say \"use option 2\" to choose one yourself.")
     return [f"Ways to build it: {listed}. {now}"]
 
 
@@ -2172,7 +2183,7 @@ def multipart_handoff(root, session):
     # on which they are still open.
     if (len(options["options"]) > 1 or options["options"][0]["joints"] is not None
             or options["options"][0]["hardware"] or options["print"] or options["keep_clear"]
-            or options["requires"]):
+            or options["requires"] or options["may_join"]):
         record["design_options"] = dict(options, missing=session.get("skipped_parts") or [])
     return paths, record
 
@@ -2191,7 +2202,8 @@ def plan_multipart_handoff(root, session, paths, record, *, cfg) -> dict:
         paths, record, cfg=cfg,
         review=lambda files, rows: review_multipart_handoff(files, rows, cfg=cfg))
     folder, stem = _session_path(Path(root), session["id"]), f"part-plan-turn-{session['turns']}"
-    lines, plan["previews"] = design_options.assembled_previews(plan["plan"], paths, folder, stem)
+    lines, plan["previews"] = design_options.assembled_previews(
+        plan["plan"], [*paths, *plan["joined"]], folder, stem)
     plan["lines"] += lines
     target = folder / f"{stem}.json"
     target.write_text(json.dumps(plan["plan"], indent=2, sort_keys=True), encoding="utf-8")

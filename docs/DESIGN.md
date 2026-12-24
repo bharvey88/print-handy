@@ -187,7 +187,8 @@ component carries its `role` and `assembly_transform`.
 
 A multi-part design may draw more than one way to build the same assembly,
 for example two brackets as separate parts or as one joined part. The model
-is asked to do this when a joined part would still fit the bed. The parts of
+is asked to do this when a joined part would still fit the bed, or to say
+which parts Print Handy [may join itself](#parts-print-handy-may-join). The parts of
 every option are on the Parts line, and header comments say which belong
 together and what must be kept:
 
@@ -251,9 +252,10 @@ reply says so; test coupons are left out. All pictures together get 10 seconds.
 
 Limits:
 
-- **The comparison never makes geometry.** A joined part exists only when the
-  design model drew it. Print Handy does not fuse, cut or tip parts over; it
-  tries flat turns on the bed only.
+- **The comparison makes geometry in one case only:** the parts a `May join`
+  line names. Any other joined part exists only when the design model drew it.
+  Print Handy does not cut, fill or tip parts over; it tries flat turns on the
+  bed only.
 - **Plates are provisional.** They use part outlines (convex hulls), the
   printer's margins, spacing and bed exclusion zones, and the declared brim,
   colors (room for a prime tower) and slicer supports (a fixed 5 mm allowance).
@@ -277,6 +279,45 @@ Limits:
 - The design turn's own preview shows all drawn parts side by side.
 - An option over 60,000 faces is not compared, and Option 1 is kept if the
   comparison passes 30 seconds.
+
+#### Parts Print Handy may join
+
+A design can say that some of its parts may be printed as one, without
+drawing the joined part:
+
+```
+// Parts: base plate, inner block, outer block
+// May join: [2, 3]
+```
+
+Print Handy joins parts only when the design has this line; there is no chat
+question for it. The numbers are parts of Option 1, at least two of them, on
+one line. A line that cannot be read, names a part that is not there or names
+a single part goes back to the model with the reason. The model is told to
+name only parts that touch face to face, and never a hinge, a lid or a part
+that moves or must come off.
+
+At **Slice it** the installed OpenSCAD unions the exported files of those
+parts where their `Assembly` lines place them. That makes one more option,
+numbered after the ones the design drew. It prints the way up the first named
+part does, and carries what its parts declare for color, material, supports
+and brim. Option 1's files are only read, never changed. The program OpenSCAD
+runs is fixed and holds no text from the design, and it gets what is left of
+the comparison's 30 seconds. If OpenSCAD is missing, fails or runs out of
+time, the reply says so and the design stays as it was.
+
+- **It is never used on its own**, even when it needs fewer parts and plates.
+  The reply offers it: say **"use option 2"** (or its number) before Slice it.
+- **It must pass every check above.** Less than 90 % of Option 1's material
+  refuses it. So does a part with no declared place. The assembly review needs
+  two structural parts, so joining all the parts of a design is refused.
+- **A gap is not filled.** Parts drawn with clearance do not touch, so joined
+  they are still separate pieces, and the option is refused with that reason.
+- **Not checked:** strength, heat, airflow, fastener fit and snaps. Screw holes
+  are not looked for and not filled: any in the joined parts stay open, and
+  the reply says so, with the hardware Option 1 declares.
+
+Uploads and linked models are never joined.
 
 ### The assembly review before intake
 
