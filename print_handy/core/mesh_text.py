@@ -20,7 +20,8 @@ import numpy as np
 
 _WS = rb'[ \t\n]*+'
 # Printable ASCII that ElementTree writes as is; '=' is left out so that an
-# attribute name can never be read inside a value.
+# attribute name can never be read inside a value. '>' is not in it either, so
+# '/>' in an accepted triangle is always the end of the element.
 _VALUE = rb"[ !#-%'-;?-~]*+"
 _NUMBER = rb'[0-9.eE+-]++'
 _VERTEX = rb'<vertex x="' + _NUMBER + rb'" y="' + _NUMBER + rb'" z="' + _NUMBER + rb'" ?+/>'

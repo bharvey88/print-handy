@@ -105,6 +105,8 @@ _ELEMENTS = {
     'namespaced_seam': _body(extras=(' slic3rpe:custom_seam="4"', '', '', '')),
     'escaped_value': _body(extras=(' note="a&amp;b"', '', '', '')),
     'equals_in_value': _body(extras=(' note="a=b"', '', '', '')),
+    'close_marker_in_value': _body(extras=(' note="x/>y"', '', '', '')),
+    'spaced_close_marker_in_value': _body(extras=(' note="x />y"', '', '', '')),
     'non_ascii_value': _body(extras=(' note="é"', '', '', '')),
     'two_spaces': _body().replace('<triangle v1', '<triangle  v1', 1),
     'reordered_indices': _body(faces=['v3="1" v1="0" v2="2"', *FACES[1:]]),
