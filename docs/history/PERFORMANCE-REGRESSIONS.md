@@ -43,6 +43,13 @@ add an entry whenever a slowdown is reported or found (#1392).
 
 Newest first. "Guard" is what fails if it comes back; "none" is a known gap.
 
+### 2.3.9: `/print-stop` and `/print-resume` hashed the whole archive to name one print (#2230)
+- **Seen:** synthetic 20 MB plates on a cloud machine (Linux, 4 cores, Python 3.13; two runs each): naming the running print held the bot 0.7 s with 50 archived jobs and 1.4 s with 100, and grows with the archive. Now 0.08 s for the first lookup and 0.02 s after it with either archive, with the loop held 0.02 s at most. After the tap on a 57 MB plate, 2.67 and 2.68 s became 2.38 and 2.40 s. Not measured on a live install.
+- **Cause:** the printer reports the uploaded name (title, plate stem, SHA256). `find_job` compared it with every archived job whose plate has the same stem by hashing that job's G-code, and nearly every job has a `plate_1`. Both commands did this on the event loop before asking their question, so an urgent Stop waited and every other chat waited too. The start tap also read the whole plate once more for an estimate no message used.
+- **Fix:** the job whose own title and plate make that name is tried first, and only its file is hashed; the hash must still match. A renamed job, another printer's job or an unknown file gets the same full search as before. Both commands look the name up in a worker thread. The unused estimate read is gone.
+- **Guard:** `tests/runtime/test_print_name_lookup_reads.py` (one file hashed for 30 jobs, answers against a frozen copy of the old search, both commands off the main thread, one text read of the plate after the start tap).
+- **Lesson:** a hash in a name is a check, not an index. Use the readable part to pick the file, then hash that one.
+
 ### 2.3.9: "Which plate is next?" read every plate once per plate (#2230)
 - **Seen:** synthetic plates on a developer PC (Linux, Python 3.12, other work running; two runs before, at least three after): eight 25 MB plates held the bot 12.3 and 12.4 s before the question appeared, four 57 MB plates 7.0 and 7.1 s. Not measured on a live install.
 - **Cause:** a plate's label looks its job up with `find_job`, and `plates_of` then reads the whole G-code of every plate in that job for its time and grams, so N plates cost N x N reads (twice that when each plate prints with several slots). `/print-next` and the "Which plate prints first?" question after a split slice both did this on the event loop, so every chat and button waited too.
