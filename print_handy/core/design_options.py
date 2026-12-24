@@ -15,8 +15,11 @@ What it does and does not decide:
 * Plates come from the repository's own hull packer (``plate_merge.pack_polygon``)
   with the target printer's margins, spacing and bed exclusions, the skirt its
   slicer profile turns on, plus the brim and prime tower the design declares.
-  No slicer has run, so supports are a fixed allowance and a plate plan is
-  always *provisional*: intake and the slicer decide the real plates.
+  Slicer supports are a fixed allowance. Only when more or less room for them
+  would change the plates are those parts sliced, each on its own, and planned
+  with the outline that prints (:mod:`design_plate_room`). Without that
+  measurement the allowance stays and so does Option 1. A plate plan is always
+  *provisional*: intake and the slicer decide the real plates.
 * A keep-clear zone is judged from the placed parts. With ``open=+z`` the
   straight way out of the zone is judged too, so a covered nut recess or a
   blocked intake fails. An opening the design does not declare is not found.
@@ -54,6 +57,9 @@ MIN_VOLUME_RATIO = 0.9      # less solid material than this needs the person's d
 # Slicer-made supports can reach outside a part's outline. This is a fixed
 # allowance for that, not a measurement; the plan stays provisional.
 SUPPORT_ALLOWANCE_MM = 5.0
+# The plates are also planned with this much room. The same plates every time
+# means the real room does not matter, and nothing is sliced to find it.
+SUPPORT_TRIALS_MM = (0.0, 15.0)
 STEEP_OVERHANG_DEG = 45.0
 # Joining attempts per option, and the packer's search nodes per attempt. A plan
 # that runs out of attempts opens a new plate instead: more plates, never a wrong one.
@@ -425,13 +431,18 @@ def _bed(cfg):
             "skirt": reach, "own_skirts": own_skirts, "skirt_problem": skirt_problem,
             "tower": float(tower.get("size_mm", plate_merge.TOWER_MM)),
             "tower_gap": float(tower.get("part_clearance_mm", plate_merge.TOWER_CLEARANCE_MM)),
-            }, ""
+            "support": SUPPORT_ALLOWANCE_MM}, ""
 
 
-def _extra_mm(part):
-    """What prints outside the part's own outline: declared brim, support allowance."""
+def _extra_mm(part, bed):
+    """What prints outside the outline the part is packed with: declared brim, support allowance.
+
+    Nothing for a part whose printed outline was measured: both are in it.
+    """
+    if part.get("printed_hull"):
+        return 0.0
     return (float(part["print"].get("brim_mm") or 0.0)
-            + (SUPPORT_ALLOWANCE_MM if part["print"].get("supports") == "slicer" else 0.0))
+            + (bed["support"] if part["print"].get("supports") == "slicer" else 0.0))
 
 
 def _yaws(part):
@@ -449,8 +460,10 @@ def _place(members, bed, *, edge, bare=False):
     """
     from .plate_merge import _polygon_area, pack_polygon
     from .split_fit import _rotate_hull_xy
-    hulls = {part["index"]: _rotate_hull_xy(part["hull"], yaw) for part, yaw in members}
-    feature = 0.0 if bare else max(_extra_mm(part) for part, _yaw in members)
+    hulls = {part["index"]: _rotate_hull_xy(
+        part["hull"] if bare else part.get("printed_hull") or part["hull"], yaw)
+        for part, yaw in members}
+    feature = 0.0 if bare else max(_extra_mm(part, bed) for part, _yaw in members)
     if not bare and any(len(part["print"].get("colors") or ()) > 1 for part, _yaw in members):
         grown = max(0.0, bed["tower_gap"] - bed["spacing"] - 2 * feature)
         side = bed["tower"] + 2 * grown
@@ -483,6 +496,15 @@ def _skirt_meets(hulls, corners, zones, feature):
     around = _hull(points)
     return any(_polygons_overlap(around, _rect_polygon(zone))
                or hull_distance(around, _rect_polygon(zone)) < feature - 1e-9 for zone in zones)
+
+
+def _own_corner(part, yaw, corner, tight):
+    """Where the part's own outline starts, for a corner of the outline it was packed with."""
+    from .split_fit import _rotate_hull_xy
+    if tight or not part.get("printed_hull"):
+        return corner
+    own, packed = (_rotate_hull_xy(part[key], yaw) for key in ("hull", "printed_hull"))
+    return [corner[i] + min(p[i] for p in own) - min(p[i] for p in packed) for i in (0, 1)]
 
 
 def _plate_key(part):
@@ -540,7 +562,8 @@ def plan_plates(parts, bed):
                            "tight": tight})
     return [{"tight": plate["tight"], "tower": "tower" in plate["corners"],
              "parts": [{"index": part["index"], "name": part["name"], "yaw_deg": yaw,
-                        "corner_mm": [round(v, 3) for v in plate["corners"][part["index"]]]}
+                        "corner_mm": [round(v, 3) for v in _own_corner(
+                            part, yaw, plate["corners"][part["index"]], plate["tight"])]}
                        for part, yaw in plate["members"]]} for plate in plates], ""
 
 
@@ -663,6 +686,79 @@ def _dropped(kept, removed, added):
     return out
 
 
+def _plate_reasons(option, added):
+    """Why the option's plates stop it, given the part numbers Option 1 does not have."""
+    if option["plates"] is None:
+        return [option["plate_problem"]]
+    return [f"{row['name']} fits the bed only without its margin, brim, skirt or tower"
+            for plate in option["plates"] if plate["tight"]
+            for row in plate["parts"] if row["index"] in added]
+
+
+def _printed(option, measured):
+    return [measured[i] for i in option["parts"] if measured[i]["role"] != "reference"]
+
+
+def _grouping(plates, problem):
+    """What makes two plans the same plates: the parts on each, and how they fit."""
+    return problem or sorted((sorted(row["index"] for row in plate["parts"]), plate["tight"],
+                              plate["tower"]) for plate in plates)
+
+
+def _measure_supports(results, measured, bed, base_ids, measure, left):
+    """Replace the support allowance by measured outlines where it decides the plates.
+
+    ``measure(parts, seconds)`` slices the given parts and returns
+    ``({part index: outline}, filament)``; it raises TimeoutError when it runs
+    out of the ``seconds`` it was given. ``left()`` is what remains of the
+    comparison's own time. The options in ``results`` are planned again in
+    place. Returns the ``supports`` record of the plan.
+    """
+    room = {"room": "assumed", "matters": False, "problem": None, "filament": None, "parts": []}
+    # An option stopped by something other than its plates cannot be used, so
+    # nothing is sliced for it.
+    open_to_use = [r for r in results if "printed_parts" in r and not (
+        set(r["rejected"]) - set(_plate_reasons(r, set(r["parts"]) - base_ids)))]
+    wanted = {}
+    for option in open_to_use:
+        parts = _printed(option, measured)
+        supported = [p for p in parts if p["print"].get("supports") == "slicer"]
+        if not supported:
+            continue
+        now = _grouping(option["plates"], option["plate_problem"])
+        for trial in SUPPORT_TRIALS_MM:
+            if left() <= 0:
+                return dict(room, matters=True, problem="the time limit ran out")
+            if _grouping(*plan_plates(parts, dict(bed, support=trial))) != now:
+                wanted.update((p["index"], p) for p in supported)
+                break
+    if not wanted:
+        return room
+    room["matters"] = True
+    if measure is None:
+        return dict(room, problem="nothing here can slice them")
+    try:
+        outlines, room["filament"] = measure([wanted[i] for i in sorted(wanted)], left())
+        outlines = {i: [(float(x), float(y)) for x, y in outlines[i]] for i in wanted}
+    except TimeoutError:
+        return dict(room, problem="the time limit ran out")
+    except Exception as exc:
+        logger.warning("the supports of a design could not be measured: %r", exc)
+        return dict(room, problem="a test slice did not work")
+    if left() <= 0:
+        return dict(room, problem="the time limit ran out", filament=None)
+    for index, outline in outlines.items():
+        measured[index]["printed_hull"] = outline
+    for option in (r for r in results if "printed_parts" in r):
+        added = set(option["parts"]) - base_ids
+        old = _plate_reasons(option, added) if added else []
+        at = option["rejected"].index(old[0]) if old else len(option["rejected"])
+        option["plates"], option["plate_problem"] = plan_plates(_printed(option, measured), bed)
+        if added:
+            option["rejected"][at:at + len(old)] = _plate_reasons(option, added)
+    return dict(room, room="measured", parts=sorted(outlines))
+
+
 def _compare(option, base, parts, base_parts, *, declared, record, review):
     """Fill ``rejected`` and ``needs_decision`` of one alternative against Option 1."""
     rejected, decision = option["rejected"], option["needs_decision"]
@@ -683,13 +779,7 @@ def _compare(option, base, parts, base_parts, *, declared, record, review):
         if int(info.get("shell_count") or 1) > 1:
             rejected.append(f"{part['name']} is {info['shell_count']} separate pieces, not one "
                             "printed part")
-    if option["plates"] is None:
-        rejected.append(option["plate_problem"])
-    else:
-        new = {p["index"] for p in added}
-        rejected += [f"{row['name']} fits the bed only without its margin, brim, skirt or tower"
-                     for plate in option["plates"] if plate["tight"]
-                     for row in plate["parts"] if row["index"] in new]
+    rejected += _plate_reasons(option, {p["index"] for p in added})
     if sum(p["faces"] for p in parts) > MAX_OPTION_FACES:
         rejected.append(f"its parts have over {MAX_OPTION_FACES} faces, too many to compare here")
         return
@@ -748,7 +838,33 @@ def _option_line(option):
     return f"{text}; " + ", ".join(details) + "."
 
 
-def _plate_lines(option, parts):
+def _support_lines(parts, supports):
+    """How the room for each part's slicer supports was found, in chat words."""
+    supported = [p for p in parts if p["print"].get("supports") == "slicer"]
+    known = [p["name"] for p in supported if p.get("printed_hull")]
+    guessed = [p["name"] for p in supported if not p.get("printed_hull")]
+    out = []
+    if known:
+        filament = supports["filament"]
+        out.append("Supports are measured for " + ", ".join(known) + ": sliced one part at a time "
+                   + (f"with the loaded {filament['material']}" if filament["source"] == "loaded"
+                      else f"with the printer profile's own {filament['material']}, because it is "
+                           "not clear which filament is loaded")
+                   + ", and planned with the outline that prints, brim included.")
+    if guessed:
+        line = (f"Supports are counted as a fixed {SUPPORT_ALLOWANCE_MM:g} mm around "
+                + ", ".join(guessed) + ", assumed, not measured")
+        if supports["problem"]:
+            line += (f": {supports['problem']}. More or less room could change the plates, so "
+                     "Option 1 is kept unless you choose another")
+        elif not supports["matters"]:
+            low, high = min(SUPPORT_TRIALS_MM), max(SUPPORT_TRIALS_MM)
+            line += f"; any room from {low:g} to {high:g} mm that was tried gives the same plates"
+        out.append(line + ".")
+    return out
+
+
+def _plate_lines(option, parts, bed, supports):
     by_index = {p["index"]: p for p in parts}
     out = []
     for number, plate in enumerate(option["plates"] or [], 1):
@@ -762,19 +878,21 @@ def _plate_lines(option, parts):
                       if plate["tight"] else "") + ".")
     if any(p["print"].get("after") for p in parts):
         out.append("The plates are listed in the declared print order; start them in that order.")
-    supported = [p["name"] for p in parts if p["print"].get("supports") == "slicer"]
-    if supported:
-        out.append(f"Supports are counted as a fixed {SUPPORT_ALLOWANCE_MM:g} mm around "
-                   + ", ".join(supported) + ", not measured.")
-    return out
+    if any(plate["tower"] for plate in option["plates"] or []):
+        out.append(f"The prime tower is counted at its configured {bed['tower']:g} mm, assumed, "
+                   "not measured: a part sliced on its own prints none.")
+    return out + _support_lines(parts, supports)
 
 
-def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
+def minimize(paths, record, *, cfg, review, measure=None, clock=time.monotonic) -> dict:
     """Compare a multi-part design's options and return the one to hand over.
 
     ``paths`` and ``record`` are ``design.multipart_handoff``'s;
     ``record["design_options"]`` holds the declarations (absent when the
     design declared none). ``review(paths, record)`` is the assembly review.
+    ``measure`` slices parts to find the room their supports take, see
+    :func:`_measure_supports`; it is called only when that room decides the
+    plates. Without it, or when it fails, Option 1 is kept.
     Returns ``paths`` and ``record`` for the chosen option only, with the
     declarations resolved off the record; ``lines`` in chat words; ``plan``,
     the JSON-ready record of every option with its measurements and reasons;
@@ -837,6 +955,10 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
         else:
             _compare(result, results[0], parts, base_parts, declared=declared, record=clean,
                      review=review)
+    supports = {"room": "assumed", "matters": False, "problem": None, "filament": None, "parts": []}
+    if bed and not late:
+        supports = _measure_supports(results, measured, bed, set(first["parts"]), measure,
+                                     lambda: TIME_LIMIT_S - (clock() - started))
     late = late or clock() - started > TIME_LIMIT_S
 
     def jobs(result):
@@ -851,7 +973,8 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
         why = ""
     else:
         for result in results[1:]:
-            if not late and not result["rejected"] and not result["needs_decision"] \
+            if not late and not supports["problem"] \
+                    and not result["rejected"] and not result["needs_decision"] \
                     and jobs(result) < jobs(chosen):
                 chosen = result
         why = (f"Option {chosen['number']} is used: it needs the fewest print jobs, then the "
@@ -862,8 +985,10 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
     # unreadable Option 1 goes on to the review, which names the bad file.
     blocked = blocked or (chosen is not results[0] and bool(chosen["rejected"]))
 
-    lines = ["Part and plate plan. Provisional: nothing is sliced yet, and intake and the slicer "
-             "decide the final plates."]
+    lines = ["Part and plate plan. Provisional: "
+             + ("parts were sliced only to measure their supports"
+                if supports["room"] == "measured" else "nothing is sliced yet")
+             + ", and intake and the slicer decide the final plates."]
     for result in results:
         lines.append(_option_line(result))
         if result["rejected"]:
@@ -877,6 +1002,10 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
                            "design before Slice it.")
         elif result["needs_decision"]:
             lines.append("Not shown by these checks: " + "; ".join(result["needs_decision"]) + ".")
+        elif result is not chosen and result is not results[0] and supports["problem"]:
+            lines.append("Not used on its own: the room its supports need decides the plates and "
+                         f"was not measured. Say \"use option {result['number']}\" on the design "
+                         "before Slice it to use it.")
         elif result is not chosen and result is not results[0]:
             lines.append("Not used: it does not need fewer plates or parts, or the time limit ran "
                          "out.")
@@ -885,7 +1014,7 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
         lines.append(why)
     ids = [i for i in chosen["parts"] if i in files]
     if chosen.get("plates"):
-        lines += _plate_lines(chosen, [measured[i] for i in ids])
+        lines += _plate_lines(chosen, [measured[i] for i in ids], bed, supports)
         if bed["skirt"]:
             lines.append(f"Room is kept for the {bed['skirt']:g} mm skirt in the printer's slicer "
                          "profile.")
@@ -906,7 +1035,12 @@ def minimize(paths, record, *, cfg, review, clock=time.monotonic) -> dict:
                      "bed_mm": list(bed["xy"]) if bed else None,
                      "footprints": {
                          "skirt_mm": bed["skirt"] if bed and not bed["skirt_problem"] else None,
-                         "support_allowance_mm": SUPPORT_ALLOWANCE_MM, "sliced": False},
+                         "support_allowance_mm": SUPPORT_ALLOWANCE_MM,
+                         "sliced": supports["room"] == "measured",
+                         "supports": {**supports, "outlines_mm": {
+                             str(i): measured[i]["printed_hull"] for i in supports["parts"]}},
+                         "prime_tower": {"room": "assumed",
+                                         "size_mm": bed["tower"] if bed else None}},
                      "keep_clear": declared["keep_clear"], "requires": declared["requires"],
                      "options": results}}
 

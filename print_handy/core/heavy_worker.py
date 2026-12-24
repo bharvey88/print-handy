@@ -27,7 +27,7 @@ ALLOWED = {
     ('support_clearance', 'posed_report'),
     ('support_clearance', 'extend_underside'), ('support_clearance', 'sink_model'),
     ('coverage_reuse', 'check_for_preview'), ('coverage_reuse', 'coverage_identity'),
-    ('edit_plan', 'lay_flat_for_source'),
+    ('edit_plan', 'lay_flat_for_source'), ('design_plate_room', 'measure_part'),
 }
 
 

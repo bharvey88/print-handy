@@ -431,6 +431,7 @@ async def _design_handoff(event, gateway, adapter, session, stl_path):
     from print_handy.core import printer_state
     from print_handy.core.link_intake import PromptCancelled
     from print_handy.core.prepared_intake import prepare_link
+    from print_handy.intake.design_room import outline_measurer
     source = event.source
     metadata = {'thread_id': source.thread_id} if source.thread_id else None
     try:
@@ -481,9 +482,10 @@ async def _design_handoff(event, gateway, adapter, session, stl_path):
         # printed on. The review reads the files the comparison chose.
         try:
             target_cfg = _design_printer_cfg(pid)
-            plan = await asyncio.to_thread(
-                _design.plan_multipart_handoff, _design_root(_config.cfg()), session, part_paths,
-                record, cfg=target_cfg)
+            with outline_measurer(pid) as measure:
+                plan = await asyncio.to_thread(
+                    _design.plan_multipart_handoff, _design_root(_config.cfg()), session,
+                    part_paths, record, cfg=target_cfg, measure=measure)
             part_paths, record = plan['paths'], plan['record']
             review = await asyncio.to_thread(
                 _design.review_multipart_handoff, part_paths, record, cfg=target_cfg)

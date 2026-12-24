@@ -159,7 +159,7 @@ def test_a_brim_over_an_exclusion_is_named_and_supports_are_called_an_allowance(
         run = plates_of("// Print 1: brim=10", "// Print 2: supports=slicer",
                         parts=(("tray", (190, 190, 10)), ("arm", (20, 20, 10))))
     assert "tray, fits only without its normal margin, brim, skirt or tower." in run.text
-    assert "Supports are counted as a fixed 5 mm around arm, not measured." in run.text
+    assert "Supports are counted as a fixed 5 mm around arm, assumed, not measured" in run.text
 
 
 # ------------------------------------------------ G5, H4: declared openings

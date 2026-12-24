@@ -256,15 +256,30 @@ Limits:
   tries flat turns on the bed only.
 - **Plates are provisional.** They use part outlines (convex hulls), the
   printer's margins, spacing and bed exclusion zones, and the declared brim,
-  colors (room for a prime tower) and slicer supports (a fixed 5 mm allowance).
+  colors (room for a prime tower) and slicer supports (next point).
   A skirt is counted when the printer's own slicer profile turns one on; if
   that cannot be read, the reply says no room is kept for it. Loops the slicer
-  adds for a minimum skirt length are not counted. Nothing has been sliced, so
-  real supports and purge are unknown.
+  adds for a minimum skirt length are not counted. The prime tower has its
+  configured size, which is assumed and not measured: a part sliced on its own
+  prints none.
   Intake arranges the parts again and the slicer decides; intake does not
   read the declared color, material or print order, so choose and start them
   as listed. The search is bounded, so it finds few plates, not provably the
   fewest.
+- **Room for slicer supports is measured only where it matters.** A part with
+  `supports=slicer` gets a fixed 5 mm allowance, and the plates are also planned
+  with 0 and 15 mm. When all three give the same plates, nothing is sliced. When
+  they differ, only the supported parts of the options that are still possible
+  are sliced, each on its own, turned as it is drawn, with its declared brim.
+  The plates are then planned with the outline that prints. The loaded filament
+  is used, or the printer profile's own when the hardware record does not say
+  clearly what is loaded. The reply says which, and whether supports were
+  measured or assumed. If a slice fails or the 30 seconds run out, also while
+  waiting for another slice to finish, the 5 mm allowance stays and Option 1 is
+  kept unless the person chose another option. A measurement starts only when no
+  other slice runs or waits. A print sent to be sliced while one is running waits
+  for that part, never longer than the rest of the 30 seconds and the moment it
+  takes to stop the slicer. These slices are thrown away; intake makes its own.
 - Joints, hardware and `Requires` items are the design's words. Strength,
   heat and creep, fastener fit, airflow and slicer clearance are not measured
   for any option, and the reply says so. Only keep-clear zones and the

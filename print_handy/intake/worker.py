@@ -28,12 +28,14 @@ _OFFLOAD = {('jobs.audit', 'audit'), ('jobs.slice', 'slice_job'), ('support_clea
             ('support_clearance', 'posed_report'),
             ('support_clearance', 'extend_underside'), ('support_clearance', 'sink_model'),
             ('coverage_reuse', 'check_for_preview'), ('coverage_reuse', 'coverage_identity'),
-            ('edit_plan', 'lay_flat_for_source')}
+            ('edit_plan', 'lay_flat_for_source'),
+            # One supported part of a design, sliced alone for the plate plan (#2332).
+            ('design_plate_room', 'measure_part')}
 # Each step is keyed by its module as the heavy worker names it: under print_handy.core
 # when it has no dot ('source_colors'), else under print_handy ('jobs.slice').
 # Steps that run the slicer share one lane; the geometry-only steps share a small general lane.
 _SLICER_STEPS = {('jobs.slice', 'slice_job'), ('orca_adapter', 'orca_plate_capacity'), ('orca_adapter', 'fit_options'),
-                 ('orca_adapter', 'largest_fitting_fraction')}
+                 ('orca_adapter', 'largest_fitting_fraction'), ('design_plate_room', 'measure_part')}
 _STEP_LABELS = {'slice_job': 'slicing', 'audit': 'the model check', 'inventory': 'the color check',
                 'orca_plate_capacity': 'the bed fit check', 'fit_options': 'the bed fit check',
                 'largest_fitting_fraction': 'the bed fit check',
@@ -46,7 +48,7 @@ _STEP_LABELS = {'slice_job': 'slicing', 'audit': 'the model check', 'inventory':
                 'posed_report': 'the support clearance check',
                 'extend_underside': 'the underside repair', 'sink_model': 'the underside repair',
                 'source_extent': 'the support coverage check', 'verify_coverage_by_plate': 'the support coverage check',
-                'lay_flat_for_source': 'the reorientation'}
+                'lay_flat_for_source': 'the reorientation', 'measure_part': 'the support measurement'}
 
 
 SPECULATIVE_SLICE = contextvars.ContextVar('speculative_slice', default=False)
